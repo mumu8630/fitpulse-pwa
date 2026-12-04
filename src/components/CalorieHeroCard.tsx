@@ -38,8 +38,6 @@ interface RankTier {
   nextTitle?: string;
 }
 
-const PREVIEW_STEPS = [0, 80, 220, 380, 560];
-
 function getRankTier(kcal: number): RankTier {
   if (kcal >= 500) {
     return {
@@ -155,13 +153,12 @@ export function CalorieHeroCard({
   onSaveWeight,
   onUpdateDumbbell,
 }: CalorieHeroCardProps) {
-  const [previewIdx, setPreviewIdx] = useState<number | null>(null);
   const [showWeightBox, setShowWeightBox] = useState(false);
   const [showDumbbellBox, setShowDumbbellBox] = useState(false);
   const [weightInput, setWeightInput] = useState(String(todayWeight?.weightKg ?? profile.weightKg));
   const [dumbbellInput, setDumbbellInput] = useState(String(profile.dumbbellWeightKg));
 
-  const targetKcal = previewIdx !== null ? PREVIEW_STEPS[previewIdx] : todayTotal;
+  const targetKcal = todayTotal;
   const tier = getRankTier(targetKcal);
 
   // Smooth rolling number animation
@@ -223,14 +220,12 @@ export function CalorieHeroCard({
     prevReachedRef.current = reachedGoal;
   }, [reachedGoal, safeGoal]);
 
-  const displayCardio = previewIdx !== null ? Math.round(targetKcal * 0.6) : todayCardio;
-  const displayStrength = previewIdx !== null ? targetKcal - displayCardio : todayStrength;
   const denom = Math.max(safeGoal, targetKcal, 1);
 
   const radius = 42;
   const circumference = 2 * Math.PI * radius;
-  const cardioLen = (displayCardio / denom) * circumference;
-  const strengthLen = (displayStrength / denom) * circumference;
+  const cardioLen = (todayCardio / denom) * circumference;
+  const strengthLen = (todayStrength / denom) * circumference;
 
   const briefText =
     yesterdayTotal >= safeGoal
@@ -301,21 +296,12 @@ export function CalorieHeroCard({
 
       {/* Top Row: Rank Badge + Date/Weight Controls */}
       <div className="relative flex items-center justify-between gap-2">
-        <button
-          type="button"
-          onClick={() =>
-            setPreviewIdx((idx) => (idx === null ? 0 : idx + 1 >= PREVIEW_STEPS.length ? null : idx + 1))
-          }
-          className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xs px-2.5 py-1 text-[11px] font-bold active:scale-95 transition-transform"
-        >
+        <div className="inline-flex items-center gap-1.5 rounded-full bg-white/15 backdrop-blur-xs px-2.5 py-1 text-[11px] font-bold">
           <span>{tier.emoji}</span>
           <span>
             LV.{tier.level} {tier.title}
           </span>
-          <span className="opacity-70 text-[10px]">
-            {previewIdx !== null ? `· 预览 ${previewIdx + 1}/5` : '· 换色'}
-          </span>
-        </button>
+        </div>
 
         <input
           type="date"

@@ -1,4 +1,6 @@
 import {
+  ChevronDown,
+  ChevronUp,
   Database,
   Download,
   Sliders,
@@ -25,8 +27,20 @@ interface SettingsPageProps {
   onRefreshAll: () => Promise<void>;
 }
 
+const GOAL_LABELS: Record<NonNullable<UserProfile['fitnessGoal']>, string> = {
+  cut: '减脂',
+  maintain: '塑形',
+  bulk: '增肌',
+};
+
+const SEX_LABELS: Record<UserProfile['sex'], string> = {
+  male: '男',
+  female: '女',
+};
+
 export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: SettingsPageProps) {
   const [form, setForm] = useState(profile);
+  const [profileExpanded, setProfileExpanded] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [aiTestResult, setAiTestResult] = useState<string | null>(null);
 
@@ -72,13 +86,36 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
         {savedMsg && <span className="text-xs font-medium text-emerald-600">{savedMsg}</span>}
       </div>
 
-      {/* Step 1: Personal Info */}
-      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-          <Sliders className="w-4 h-4 text-indigo-600" />
-          1. 个人基础信息
-        </h2>
-        <div className="grid grid-cols-2 gap-2.5 text-xs">
+      {/* Step 1: Collapsible Personal Info */}
+      <section className="rounded-3xl bg-white border border-slate-200/80 shadow-xs overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setProfileExpanded((v) => !v)}
+          className="w-full px-4 py-3 flex items-center justify-between gap-2 text-left hover:bg-slate-50/60 transition-colors"
+        >
+          <div className="min-w-0 flex items-center gap-2">
+            <Sliders className="w-4 h-4 text-indigo-600 shrink-0" />
+            <span className="text-sm font-semibold text-slate-800 shrink-0">个人基础信息</span>
+            {!profileExpanded && (
+              <span className="text-xs text-slate-400 truncate tabular-nums">
+                {form.heightCm}cm / {form.weightKg}kg / {form.age}岁 / {SEX_LABELS[form.sex]} /{' '}
+                {GOAL_LABELS[form.fitnessGoal ?? 'maintain']}
+              </span>
+            )}
+          </div>
+          <span className="inline-flex items-center gap-1 rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-medium text-slate-600 shrink-0">
+            {profileExpanded ? '收起' : '编辑'}
+            {profileExpanded ? (
+              <ChevronUp className="w-3.5 h-3.5" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" />
+            )}
+          </span>
+        </button>
+
+        {profileExpanded && (
+          <div className="px-4 pb-4 pt-2 border-t border-slate-100 space-y-3">
+            <div className="grid grid-cols-2 gap-2.5 text-xs">
           <label className="flex flex-col gap-1">
             <span className="text-slate-500">身高 (cm)</span>
             <input
@@ -222,6 +259,19 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
             </div>
           </div>
         </div>
+
+            <button
+              type="button"
+              onClick={async () => {
+                await handleSaveProfile();
+                setProfileExpanded(false);
+              }}
+              className="w-full rounded-2xl bg-indigo-600 text-white font-semibold py-2 text-xs hover:bg-indigo-700 transition-colors"
+            >
+              保存并收起
+            </button>
+          </div>
+        )}
       </section>
 
       {/* Step 2: Human Body Model & Real-time Calculated Metrics */}
@@ -245,7 +295,7 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
 
       {/* Step 3: Editable Calorie & Weekly Goals */}
       <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <h2 className="text-sm font-semibold text-slate-800">3. 热量与打卡目标（可手动微调）</h2>
+        <h2 className="text-sm font-semibold text-slate-800">热量与打卡目标（可手动微调）</h2>
         <div className="grid grid-cols-2 gap-2.5 text-xs">
           <label className="flex flex-col gap-1">
             <span className="text-slate-500">每日目标活动热量 (kcal)</span>
