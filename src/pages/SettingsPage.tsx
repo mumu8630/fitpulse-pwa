@@ -38,14 +38,85 @@ const SEX_LABELS: Record<UserProfile['sex'], string> = {
   female: '女',
 };
 
+type NumericKey =
+  | 'heightCm'
+  | 'weightKg'
+  | 'age'
+  | 'dumbbellWeightKg'
+  | 'waistCm'
+  | 'neckCm'
+  | 'hipCm'
+  | 'dailyKcalGoal'
+  | 'weeklyKcalGoal'
+  | 'weeklyDaysGoal';
+
+function buildNumericDrafts(p: UserProfile): Record<NumericKey, string> {
+  return {
+    heightCm: String(p.heightCm),
+    weightKg: String(p.weightKg),
+    age: String(p.age),
+    dumbbellWeightKg: String(p.dumbbellWeightKg),
+    waistCm: p.waistCm != null ? String(p.waistCm) : '',
+    neckCm: p.neckCm != null ? String(p.neckCm) : '',
+    hipCm: p.hipCm != null ? String(p.hipCm) : '',
+    dailyKcalGoal: String(p.dailyKcalGoal),
+    weeklyKcalGoal: String(p.weeklyKcalGoal),
+    weeklyDaysGoal: String(p.weeklyDaysGoal),
+  };
+}
+
 export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: SettingsPageProps) {
   const [form, setForm] = useState(profile);
+  const [numInputs, setNumInputs] = useState<Record<NumericKey, string>>(() =>
+    buildNumericDrafts(profile),
+  );
   const [profileExpanded, setProfileExpanded] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [aiTestResult, setAiTestResult] = useState<string | null>(null);
 
+  const handleNumericChange = (key: NumericKey, raw: string, opts?: { optional?: boolean }) => {
+    setNumInputs((prev) => ({ ...prev, [key]: raw }));
+    if (opts?.optional && raw.trim() === '') {
+      setForm((prev) => ({ ...prev, [key]: undefined }));
+      return;
+    }
+    if (raw.trim() === '') return;
+    const parsed = Number(raw);
+    if (Number.isFinite(parsed) && parsed > 0) {
+      setForm((prev) => ({ ...prev, [key]: parsed }));
+    }
+  };
+
+  const handleNumericBlur = (
+    key: NumericKey,
+    fallback: number,
+    opts?: { min?: number; max?: number },
+  ) => {
+    const raw = numInputs[key].trim();
+    let val = raw === '' ? NaN : Number(raw);
+    if (!Number.isFinite(val) || val <= 0) {
+      val = (form[key] as number | undefined) || fallback;
+    }
+    if (opts?.min != null) val = Math.max(opts.min, val);
+    if (opts?.max != null) val = Math.min(opts.max, val);
+    setForm((prev) => ({ ...prev, [key]: val }));
+    setNumInputs((prev) => ({ ...prev, [key]: String(val) }));
+  };
+
   const handleSaveProfile = async () => {
-    await onUpdateProfile(form);
+    const normalized: UserProfile = {
+      ...form,
+      heightCm: form.heightCm > 0 ? form.heightCm : 175,
+      weightKg: form.weightKg > 0 ? form.weightKg : 70,
+      age: Math.min(90, Math.max(12, form.age || 28)),
+      dumbbellWeightKg: form.dumbbellWeightKg > 0 ? form.dumbbellWeightKg : 10,
+      dailyKcalGoal: form.dailyKcalGoal > 0 ? form.dailyKcalGoal : 350,
+      weeklyKcalGoal: form.weeklyKcalGoal > 0 ? form.weeklyKcalGoal : 2000,
+      weeklyDaysGoal: Math.min(7, Math.max(1, form.weeklyDaysGoal || 4)),
+    };
+    setForm(normalized);
+    setNumInputs(buildNumericDrafts(normalized));
+    await onUpdateProfile(normalized);
     setSavedMsg('个人设置已保存');
     setTimeout(() => setSavedMsg(null), 2500);
   };
@@ -120,8 +191,10 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
             <span className="text-slate-500">身高 (cm)</span>
             <input
               type="number"
-              value={form.heightCm}
-              onChange={(e) => setForm({ ...form, heightCm: Number(e.target.value) || 175 })}
+              inputMode="decimal"
+              value={numInputs.heightCm}
+              onChange={(e) => handleNumericChange('heightCm', e.target.value)}
+              onBlur={() => handleNumericBlur('heightCm', 175, { min: 80, max: 240 })}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
             />
           </label>
@@ -130,8 +203,10 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
             <input
               type="number"
               step="0.1"
-              value={form.weightKg}
-              onChange={(e) => setForm({ ...form, weightKg: Number(e.target.value) || 70 })}
+              inputMode="decimal"
+              value={numInputs.weightKg}
+              onChange={(e) => handleNumericChange('weightKg', e.target.value)}
+              onBlur={() => handleNumericBlur('weightKg', 70, { min: 25, max: 250 })}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
             />
           </label>
@@ -141,8 +216,10 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
               type="number"
               min={12}
               max={90}
-              value={form.age}
-              onChange={(e) => setForm({ ...form, age: Number(e.target.value) || 28 })}
+              inputMode="numeric"
+              value={numInputs.age}
+              onChange={(e) => handleNumericChange('age', e.target.value)}
+              onBlur={() => handleNumericBlur('age', 28, { min: 12, max: 90 })}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
             />
           </label>
@@ -162,8 +239,10 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
             <input
               type="number"
               step="0.5"
-              value={form.dumbbellWeightKg}
-              onChange={(e) => setForm({ ...form, dumbbellWeightKg: Number(e.target.value) || 10 })}
+              inputMode="decimal"
+              value={numInputs.dumbbellWeightKg}
+              onChange={(e) => handleNumericChange('dumbbellWeightKg', e.target.value)}
+              onBlur={() => handleNumericBlur('dumbbellWeightKg', 10, { min: 0.5, max: 100 })}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
             />
           </label>
@@ -229,31 +308,28 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
               <input
                 type="number"
                 step="0.5"
+                inputMode="decimal"
                 placeholder="腰围 cm"
-                value={form.waistCm ?? ''}
-                onChange={(e) =>
-                  setForm({ ...form, waistCm: e.target.value ? Number(e.target.value) : undefined })
-                }
+                value={numInputs.waistCm}
+                onChange={(e) => handleNumericChange('waistCm', e.target.value, { optional: true })}
                 className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums text-xs"
               />
               <input
                 type="number"
                 step="0.5"
+                inputMode="decimal"
                 placeholder="颈围 cm"
-                value={form.neckCm ?? ''}
-                onChange={(e) =>
-                  setForm({ ...form, neckCm: e.target.value ? Number(e.target.value) : undefined })
-                }
+                value={numInputs.neckCm}
+                onChange={(e) => handleNumericChange('neckCm', e.target.value, { optional: true })}
                 className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums text-xs"
               />
               <input
                 type="number"
                 step="0.5"
+                inputMode="decimal"
                 placeholder="臀围 cm"
-                value={form.hipCm ?? ''}
-                onChange={(e) =>
-                  setForm({ ...form, hipCm: e.target.value ? Number(e.target.value) : undefined })
-                }
+                value={numInputs.hipCm}
+                onChange={(e) => handleNumericChange('hipCm', e.target.value, { optional: true })}
                 className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums text-xs"
               />
             </div>
@@ -288,6 +364,11 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
         hipCm={form.hipCm}
         onApplyGoals={(dailyKcalGoal, weeklyKcalGoal) => {
           setForm((prev) => ({ ...prev, dailyKcalGoal, weeklyKcalGoal }));
+          setNumInputs((prev) => ({
+            ...prev,
+            dailyKcalGoal: String(dailyKcalGoal),
+            weeklyKcalGoal: String(weeklyKcalGoal),
+          }));
           setSavedMsg(`已填入推荐目标 ${dailyKcalGoal} kcal/天`);
           setTimeout(() => setSavedMsg(null), 2500);
         }}
@@ -302,8 +383,10 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
             <input
               type="number"
               step="10"
-              value={form.dailyKcalGoal}
-              onChange={(e) => setForm({ ...form, dailyKcalGoal: Number(e.target.value) || 350 })}
+              inputMode="numeric"
+              value={numInputs.dailyKcalGoal}
+              onChange={(e) => handleNumericChange('dailyKcalGoal', e.target.value)}
+              onBlur={() => handleNumericBlur('dailyKcalGoal', 350, { min: 50, max: 3000 })}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
             />
           </label>
@@ -311,8 +394,10 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
             <span className="text-slate-500">每周热量目标 (kcal)</span>
             <input
               type="number"
-              value={form.weeklyKcalGoal}
-              onChange={(e) => setForm({ ...form, weeklyKcalGoal: Number(e.target.value) || 2000 })}
+              inputMode="numeric"
+              value={numInputs.weeklyKcalGoal}
+              onChange={(e) => handleNumericChange('weeklyKcalGoal', e.target.value)}
+              onBlur={() => handleNumericBlur('weeklyKcalGoal', 2000, { min: 200, max: 20000 })}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
             />
           </label>
@@ -322,8 +407,10 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
               type="number"
               min={1}
               max={7}
-              value={form.weeklyDaysGoal}
-              onChange={(e) => setForm({ ...form, weeklyDaysGoal: Number(e.target.value) || 4 })}
+              inputMode="numeric"
+              value={numInputs.weeklyDaysGoal}
+              onChange={(e) => handleNumericChange('weeklyDaysGoal', e.target.value)}
+              onBlur={() => handleNumericBlur('weeklyDaysGoal', 4, { min: 1, max: 7 })}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
             />
           </label>
