@@ -1,17 +1,13 @@
 import {
-  Check,
-  Copy,
   Database,
   Download,
-  FileUp,
-  Play,
   Sliders,
-  Smartphone,
   Sparkles,
   Trash2,
   Upload,
 } from 'lucide-react';
 import { useState } from 'react';
+import { BodyMetricsCard } from '../components/BodyMetricsCard';
 import {
   clearAllData,
   exportBackupJson,
@@ -20,54 +16,24 @@ import {
   loadDemoData,
   todayDateStr,
 } from '../db/database';
-import type { UserProfile, WeightLog, WorkoutLog } from '../db/types';
+import type { UserProfile } from '../db/types';
 import { testAiConnection } from '../engine/aiParser';
-import { parseHuaweiImportFile, type HuaweiImportPreview } from '../engine/huaweiSync';
 
 interface SettingsPageProps {
   profile: UserProfile;
   onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
-  onBatchImport: (weights: WeightLog[], workouts: WorkoutLog[]) => Promise<void>;
   onRefreshAll: () => Promise<void>;
 }
 
-export function SettingsPage({ profile, onUpdateProfile, onBatchImport, onRefreshAll }: SettingsPageProps) {
+export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: SettingsPageProps) {
   const [form, setForm] = useState(profile);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
-  const [copied, setCopied] = useState(false);
   const [aiTestResult, setAiTestResult] = useState<string | null>(null);
-  const [huaweiPreview, setHuaweiPreview] = useState<HuaweiImportPreview | null>(null);
-
-  const origin = typeof window !== 'undefined' ? window.location.origin : 'https://your-app.vercel.app';
-  const shortcutTemplate = `${origin}/#sync?weight=[体重]&runKm=[跑步距离]&activeKcal=[活动能量]&date=${todayDateStr()}`;
 
   const handleSaveProfile = async () => {
     await onUpdateProfile(form);
     setSavedMsg('个人设置已保存');
     setTimeout(() => setSavedMsg(null), 2500);
-  };
-
-  const handleCopyUrl = async () => {
-    await navigator.clipboard.writeText(shortcutTemplate);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  };
-
-  const handleSimulateSync = () => {
-    window.location.hash = `#sync?weight=${form.weightKg}&runKm=4.2&activeKcal=285&date=${todayDateStr()}`;
-  };
-
-  const handleHuaweiFile = async (file: File) => {
-    const text = await file.text();
-    const preview = parseHuaweiImportFile(file.name, text, profile);
-    setHuaweiPreview(preview);
-  };
-
-  const handleConfirmHuaweiImport = async () => {
-    if (!huaweiPreview) return;
-    await onBatchImport(huaweiPreview.weights, huaweiPreview.workouts);
-    setSavedMsg(`已导入 ${huaweiPreview.weights.length} 条体重、${huaweiPreview.workouts.length} 条运动记录`);
-    setHuaweiPreview(null);
   };
 
   const handleExportJson = async () => {
@@ -102,17 +68,26 @@ export function SettingsPage({ profile, onUpdateProfile, onBatchImport, onRefres
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
-        <h1 className="text-lg font-bold text-slate-900">我的与同步中心</h1>
+        <h1 className="text-lg font-bold text-slate-900">我的设置</h1>
         {savedMsg && <span className="text-xs font-medium text-emerald-600">{savedMsg}</span>}
       </div>
 
-      {/* Body Profile */}
+      {/* Step 1: Personal Info */}
       <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
         <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
           <Sliders className="w-4 h-4 text-indigo-600" />
-          个人体征与周目标（用于热量计算）
+          1. 个人基础信息
         </h2>
         <div className="grid grid-cols-2 gap-2.5 text-xs">
+          <label className="flex flex-col gap-1">
+            <span className="text-slate-500">身高 (cm)</span>
+            <input
+              type="number"
+              value={form.heightCm}
+              onChange={(e) => setForm({ ...form, heightCm: Number(e.target.value) || 175 })}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+            />
+          </label>
           <label className="flex flex-col gap-1">
             <span className="text-slate-500">当前体重 (kg)</span>
             <input
@@ -124,12 +99,13 @@ export function SettingsPage({ profile, onUpdateProfile, onBatchImport, onRefres
             />
           </label>
           <label className="flex flex-col gap-1">
-            <span className="text-slate-500">单只哑铃重量 (kg)</span>
+            <span className="text-slate-500">年龄</span>
             <input
               type="number"
-              step="0.5"
-              value={form.dumbbellWeightKg}
-              onChange={(e) => setForm({ ...form, dumbbellWeightKg: Number(e.target.value) || 10 })}
+              min={12}
+              max={90}
+              value={form.age}
+              onChange={(e) => setForm({ ...form, age: Number(e.target.value) || 28 })}
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
             />
           </label>
@@ -144,6 +120,133 @@ export function SettingsPage({ profile, onUpdateProfile, onBatchImport, onRefres
               <option value="female">女</option>
             </select>
           </label>
+          <label className="flex flex-col gap-1 col-span-2">
+            <span className="text-slate-500">单只哑铃重量 (kg)</span>
+            <input
+              type="number"
+              step="0.5"
+              value={form.dumbbellWeightKg}
+              onChange={(e) => setForm({ ...form, dumbbellWeightKg: Number(e.target.value) || 10 })}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+            />
+          </label>
+
+          {/* Fitness Goal */}
+          <div className="col-span-2 space-y-1">
+            <span className="text-slate-500">训练目标</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['cut', '减脂'],
+                  ['maintain', '塑形维持'],
+                  ['bulk', '增肌'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setForm({ ...form, fitnessGoal: id })}
+                  className={`rounded-xl py-2 font-semibold transition-all ${
+                    (form.fitnessGoal ?? 'maintain') === id
+                      ? 'bg-slate-900 text-white'
+                      : 'bg-slate-50 border border-slate-200 text-slate-600'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Activity Level */}
+          <div className="col-span-2 space-y-1">
+            <span className="text-slate-500">日常活动量</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              {(
+                [
+                  ['sedentary', '久坐办公'],
+                  ['light', '轻度活动'],
+                  ['moderate', '经常走动'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setForm({ ...form, activityLevel: id })}
+                  className={`rounded-xl py-2 font-semibold transition-all ${
+                    (form.activityLevel ?? 'light') === id
+                      ? 'bg-indigo-600 text-white'
+                      : 'bg-slate-50 border border-slate-200 text-slate-600'
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Optional Circumferences for US Navy Body Fat & WHR */}
+          <div className="col-span-2 space-y-1 pt-1">
+            <span className="text-slate-500">围度（选填，用于精准体脂 & 腰臀比）</span>
+            <div className="grid grid-cols-3 gap-1.5">
+              <input
+                type="number"
+                step="0.5"
+                placeholder="腰围 cm"
+                value={form.waistCm ?? ''}
+                onChange={(e) =>
+                  setForm({ ...form, waistCm: e.target.value ? Number(e.target.value) : undefined })
+                }
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums text-xs"
+              />
+              <input
+                type="number"
+                step="0.5"
+                placeholder="颈围 cm"
+                value={form.neckCm ?? ''}
+                onChange={(e) =>
+                  setForm({ ...form, neckCm: e.target.value ? Number(e.target.value) : undefined })
+                }
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums text-xs"
+              />
+              <input
+                type="number"
+                step="0.5"
+                placeholder="臀围 cm"
+                value={form.hipCm ?? ''}
+                onChange={(e) =>
+                  setForm({ ...form, hipCm: e.target.value ? Number(e.target.value) : undefined })
+                }
+                className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-2 tabular-nums text-xs"
+              />
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Step 2: Human Body Model & Real-time Calculated Metrics */}
+      <BodyMetricsCard
+        heightCm={form.heightCm}
+        weightKg={form.weightKg}
+        sex={form.sex}
+        weeklyDaysGoal={form.weeklyDaysGoal}
+        age={form.age}
+        fitnessGoal={form.fitnessGoal}
+        activityLevel={form.activityLevel}
+        waistCm={form.waistCm}
+        neckCm={form.neckCm}
+        hipCm={form.hipCm}
+        onApplyGoals={(dailyKcalGoal, weeklyKcalGoal) => {
+          setForm((prev) => ({ ...prev, dailyKcalGoal, weeklyKcalGoal }));
+          setSavedMsg(`已填入推荐目标 ${dailyKcalGoal} kcal/天`);
+          setTimeout(() => setSavedMsg(null), 2500);
+        }}
+      />
+
+      {/* Step 3: Editable Calorie & Weekly Goals */}
+      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
+        <h2 className="text-sm font-semibold text-slate-800">3. 热量与打卡目标（可手动微调）</h2>
+        <div className="grid grid-cols-2 gap-2.5 text-xs">
           <label className="flex flex-col gap-1">
             <span className="text-slate-500">每日目标活动热量 (kcal)</span>
             <input
@@ -163,7 +266,7 @@ export function SettingsPage({ profile, onUpdateProfile, onBatchImport, onRefres
               className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
             />
           </label>
-          <label className="flex flex-col gap-1">
+          <label className="flex flex-col gap-1 col-span-2">
             <span className="text-slate-500">每周打卡天数目标</span>
             <input
               type="number"
@@ -175,6 +278,7 @@ export function SettingsPage({ profile, onUpdateProfile, onBatchImport, onRefres
             />
           </label>
         </div>
+
         <button
           type="button"
           onClick={() => void handleSaveProfile()}
@@ -182,83 +286,6 @@ export function SettingsPage({ profile, onUpdateProfile, onBatchImport, onRefres
         >
           保存体征与目标
         </button>
-      </section>
-
-      {/* Huawei Health Sync Center */}
-      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-          <Smartphone className="w-4 h-4 text-emerald-600" />
-          华为运动健康同步中心
-        </h2>
-
-        <div className="rounded-2xl bg-emerald-50/70 border border-emerald-200/70 p-3 space-y-2 text-xs text-emerald-950">
-          <p className="font-semibold">方式一：iOS 快捷指令每日一键/自动同步</p>
-          <ol className="list-decimal list-inside space-y-1 text-emerald-900/90 leading-relaxed">
-            <li>在「华为运动健康 App → 我的 → 隐私管理 → 数据共享」开启同步到 **Apple 健康**。</li>
-            <li>在 iPhone「快捷指令」新建指令：分别「查找健康样本」获取最新体重、跑步距离、活动能量。</li>
-            <li>添加「打开 URL」动作，填入下方专属链接并替换中括号变量即可（可设为每天自动化运行）：</li>
-          </ol>
-          <div className="rounded-xl bg-white border border-emerald-200 p-2 font-mono text-[11px] break-all text-slate-700">
-            {shortcutTemplate}
-          </div>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={() => void handleCopyUrl()}
-              className="flex-1 inline-flex items-center justify-center gap-1 rounded-xl bg-emerald-600 text-white py-2 font-medium"
-            >
-              {copied ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
-              {copied ? '已复制模板' : '复制同步 URL 模板'}
-            </button>
-            <button
-              type="button"
-              onClick={handleSimulateSync}
-              className="inline-flex items-center justify-center gap-1 rounded-xl border border-emerald-300 bg-white text-emerald-800 px-3 py-2 font-medium"
-            >
-              <Play className="w-3.5 h-3.5" />
-              模拟同步
-            </button>
-          </div>
-        </div>
-
-        <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-2 text-xs">
-          <p className="font-semibold text-slate-800">方式二：导入华为运动健康历史 CSV / JSON</p>
-          <p className="text-slate-500">支持导入华为隐私中心导出的体重与运动历史文件，自动按日期去重。</p>
-          <label className="inline-flex items-center gap-1.5 rounded-xl bg-white border border-slate-200 px-3 py-2 font-medium text-slate-700 cursor-pointer">
-            <FileUp className="w-4 h-4 text-indigo-600" />
-            <span>选择 CSV / JSON 文件</span>
-            <input
-              type="file"
-              accept=".csv,.json,text/csv,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0];
-                if (f) void handleHuaweiFile(f);
-              }}
-            />
-          </label>
-
-          {huaweiPreview && (
-            <div className="rounded-xl bg-white border border-indigo-200 p-2.5 space-y-2">
-              <p className="font-medium text-slate-800">
-                解析结果：{huaweiPreview.weights.length} 条体重，{huaweiPreview.workouts.length} 条运动
-                {huaweiPreview.skippedRows > 0 ? `（跳过 ${huaweiPreview.skippedRows} 行）` : ''}
-              </p>
-              {huaweiPreview.warnings.map((w, idx) => (
-                <p key={idx} className="text-amber-600">
-                  {w}
-                </p>
-              ))}
-              <button
-                type="button"
-                onClick={() => void handleConfirmHuaweiImport()}
-                className="w-full rounded-xl bg-indigo-600 text-white py-2 font-semibold"
-              >
-                确认合并导入
-              </button>
-            </div>
-          )}
-        </div>
       </section>
 
       {/* Optional AI Config */}

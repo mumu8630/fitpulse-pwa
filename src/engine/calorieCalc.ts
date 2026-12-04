@@ -1,4 +1,4 @@
-import type { UserProfile, WorkoutItem } from '../db/types';
+import type { ActivityLevel, FitnessGoal, UserProfile, WorkoutItem } from '../db/types';
 import { BUILTIN_EXERCISES, defaultDefForMuscleGroup, type ExerciseDef } from './exercises';
 
 export function calculateItemCalories(
@@ -106,5 +106,112 @@ export function calculateItemCalories(
   return {
     kcal,
     note: `体重 ${bw}kg · ${def.muscleGroup} · ${loadPart}${effectiveReps}次 · 约 ${estMinutes}分钟`,
+  };
+}
+
+export function recommendCalorieGoals(input: {
+  weightKg: number;
+  heightCm: number;
+  sex: 'male' | 'female';
+  weeklyDaysGoal?: number;
+  age?: number;
+  fitnessGoal?: FitnessGoal;
+  activityLevel?: ActivityLevel;
+  waistCm?: number;
+  neckCm?: number;
+  hipCm?: number;
+}): {
+  bmi: number;
+  bmiLabel: '偏瘦' | '标准' | '偏胖' | '偏高';
+  bmr: number;
+  tdee: number;
+  bodyFatPct: number;
+  bodyFatMethod: 'navy' | 'bmi';
+  whr?: number;
+  leanMassKg: number;
+  waterLiters: number;
+  proteinGrams: number;
+  idealWeightMin: number;
+  idealWeightMax: number;
+  dailyKcalGoal: number;
+  weeklyKcalGoal: number;
+  formulaText: string;
+  tip: string;
+} {
+  const w = Math.max(35, Math.min(200, input.weightKg || 70));
+  const h = Math.max(130, Math.min(220, input.heightCm || 175));
+  const age = Math.max(15, Math.min(80, input.age ?? 28));
+  const days = Math.max(1, Math.min(7, input.weeklyDaysGoal ?? 4));
+  const goal: FitnessGoal = input.fitnessGoal ?? 'maintain';
+  const activity: ActivityLevel = input.activityLevel ?? 'light';
+  const hm = h / 100;
+
+  const bmi = Number((w / (hm * hm)).toFixed(1));
+  const bmiLabel: '偏瘦' | '标准' | '偏胖' | '偏高' =
+    bmi < 18.5 ? '偏瘦' : bmi < 24 ? '标准' : bmi < 28 ? '偏胖' : '偏高';
+
+  const idealWeightMin = Number((18.5 * hm * hm).toFixed(1));
+  const idealWeightMax = Number((23.9 * hm * hm).toFixed(1));
+
+  // Mifflin-St Jeor BMR
+  const bmr = Math.round(10 * w + 6.25 * h - 5 * age + (input.sex === 'male' ? 5 : -161));
+  const actMult = activity === 'sedentary' ? 1.2 : activity === 'moderate' ? 1.55 : 1.375;
+  const tdee = Math.round(bmr * actMult);
+
+  // Body Fat %: US Navy formula when valid circumferences provided, else Deurenberg BMI estimate
+  let bodyFatPct: number;
+  let bodyFatMethod: 'navy' | 'bmi' = 'bmi';
+  const waist = input.waistCm;
+  const neck = input.neckCm;
+  const hip = input.hipCm;
+
+  if (input.sex === 'male' && waist && neck && waist > neck + 2) {
+    const raw =
+      495 / (1.0324 - 0.19077 * Math.log10(waist - neck) + 0.15456 * Math.log10(h)) - 450;
+    bodyFatPct = Number(Math.max(5, Math.min(48, raw)).toFixed(1));
+    bodyFatMethod = 'navy';
+  } else if (input.sex === 'female' && waist && neck && hip && waist + hip > neck + 2) {
+    const raw =
+      495 / (1.29579 - 0.35004 * Math.log10(waist + hip - neck) + 0.221 * Math.log10(h)) - 450;
+    bodyFatPct = Number(Math.max(8, Math.min(52, raw)).toFixed(1));
+    bodyFatMethod = 'navy';
+  } else {
+    bodyFatPct = Number(
+      Math.max(5, Math.min(48, 1.2 * bmi + 0.23 * age - 10.8 * (input.sex === 'male' ? 1 : 0) - 5.4)).toFixed(1),
+    );
+  }
+
+  const whr = waist && hip && hip > 40 ? Number((waist / hip).toFixed(2)) : undefined;
+  const leanMassKg = Number((w * (1 - bodyFatPct / 100)).toFixed(1));
+  const waterLiters = Number(((w * 33) / 1000).toFixed(1));
+  const proteinPerKg = goal === 'bulk' ? 2.0 : goal === 'cut' ? 1.8 : 1.5;
+  const proteinGrams = Math.round(w * proteinPerKg);
+
+  // Realistic daily workout burn: ~11%-21% of BMR depending on BMI + FitnessGoal
+  const baseFactor = bmi >= 24 ? 0.18 : bmi < 18.5 ? 0.13 : 0.15;
+  const goalAdj = goal === 'cut' ? 0.03 : goal === 'bulk' ? -0.02 : 0;
+  const factor = Math.max(0.11, Math.min(0.22, baseFactor + goalAdj));
+  const pct = Math.round(factor * 100);
+  const dailyKcalGoal = Math.min(480, Math.max(150, Math.round((bmr * factor) / 10) * 10));
+  const weeklyKcalGoal = dailyKcalGoal * days;
+
+  const goalLabel = goal === 'cut' ? '减脂' : goal === 'bulk' ? '增肌' : '塑形';
+  return {
+    bmi,
+    bmiLabel,
+    bmr,
+    tdee,
+    bodyFatPct,
+    bodyFatMethod,
+    whr,
+    leanMassKg,
+    waterLiters,
+    proteinGrams,
+    idealWeightMin,
+    idealWeightMax,
+    dailyKcalGoal,
+    weeklyKcalGoal,
+    formulaText: `BMR ${bmr} × ${pct}%（${bmiLabel}/${goalLabel}）≈ ${dailyKcalGoal} kcal`,
+    tip: `BMI ${bmi}（${bmiLabel}）· 基础代谢 ${bmr} kcal · 推荐每日 ${dailyKcalGoal} kcal`,
   };
 }

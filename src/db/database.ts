@@ -35,6 +35,8 @@ export const DEFAULT_PROFILE: UserProfile = {
   heightCm: 175,
   age: 28,
   sex: 'male',
+  fitnessGoal: 'maintain',
+  activityLevel: 'light',
   dailyKcalGoal: 350,
   weeklyKcalGoal: 2200,
   weeklyDaysGoal: 4,

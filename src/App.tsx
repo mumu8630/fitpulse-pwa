@@ -116,12 +116,6 @@ export function App() {
     await refreshAll();
   };
 
-  const handleBatchImport = async (newWeights: WeightLog[], newWorkouts: WorkoutLog[]) => {
-    for (const wt of newWeights) await upsertWeight(wt);
-    for (const wk of newWorkouts) await saveWorkout(wk);
-    await refreshAll();
-  };
-
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900">
       <SyncToast message={syncMessage} onDismiss={() => setSyncMessage(null)} />
@@ -162,7 +156,6 @@ export function App() {
               <SettingsPage
                 profile={profile}
                 onUpdateProfile={handleUpdateProfile}
-                onBatchImport={handleBatchImport}
                 onRefreshAll={async () => {
                   await refreshAll();
                 }}

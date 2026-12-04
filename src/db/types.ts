@@ -52,6 +52,9 @@ export interface AiConfig {
   model: string;
 }
 
+export type FitnessGoal = 'cut' | 'maintain' | 'bulk';
+export type ActivityLevel = 'sedentary' | 'light' | 'moderate';
+
 export interface UserProfile {
   id: 'default';
   weightKg: number;
@@ -59,6 +62,11 @@ export interface UserProfile {
   heightCm: number;
   age: number;
   sex: 'male' | 'female';
+  fitnessGoal?: FitnessGoal;
+  activityLevel?: ActivityLevel;
+  waistCm?: number;
+  neckCm?: number;
+  hipCm?: number;
   dailyKcalGoal: number;
   weeklyKcalGoal: number;
   weeklyDaysGoal: number;

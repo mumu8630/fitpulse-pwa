@@ -1,6 +1,7 @@
 import { Check, Dumbbell, Scale } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { UserProfile, WeightLog, WorkoutLog } from '../db/types';
+import { CelebrationBurst } from './CelebrationBurst';
 
 interface CalorieHeroCardProps {
   date: string;
@@ -12,6 +13,8 @@ interface CalorieHeroCardProps {
   todayCardio: number;
   todayStrength: number;
   todayTotal: number;
+  dailyGoal: number;
+  yesterdayTotal: number;
   onDateChange: (nextDate: string) => void;
   onToggleEditSplit: () => void;
   onSaveWeight: (weight: WeightLog) => Promise<void>;
@@ -145,6 +148,8 @@ export function CalorieHeroCard({
   todayCardio,
   todayStrength,
   todayTotal,
+  dailyGoal,
+  yesterdayTotal,
   onDateChange,
   onToggleEditSplit,
   onSaveWeight,
@@ -198,20 +203,48 @@ export function CalorieHeroCard({
     prevLevelRef.current = tier.level;
   }, [tier.level, tier.title]);
 
-  // Energy ring math
+  // Unified Goal + Cardio/Strength Donut Ring
+  const safeGoal = Math.max(50, dailyGoal || 350);
+  const goalPct = Math.round((targetKcal / safeGoal) * 100);
+  const reachedGoal = targetKcal >= safeGoal;
+
+  // Goal reached celebration trigger
+  const prevReachedRef = useRef(reachedGoal);
+  const [goalBurstKey, setGoalBurstKey] = useState(0);
+  const [goalBanner, setGoalBanner] = useState<string | null>(null);
+  useEffect(() => {
+    if (reachedGoal && !prevReachedRef.current) {
+      setGoalBurstKey((k) => k + 1);
+      setGoalBanner(`🏆 恭喜！今日 ${safeGoal} kcal 目标达成！`);
+      const timer = window.setTimeout(() => setGoalBanner(null), 3500);
+      prevReachedRef.current = reachedGoal;
+      return () => window.clearTimeout(timer);
+    }
+    prevReachedRef.current = reachedGoal;
+  }, [reachedGoal, safeGoal]);
+
+  const displayCardio = previewIdx !== null ? Math.round(targetKcal * 0.6) : todayCardio;
+  const displayStrength = previewIdx !== null ? targetKcal - displayCardio : todayStrength;
+  const denom = Math.max(safeGoal, targetKcal, 1);
+
   const radius = 42;
   const circumference = 2 * Math.PI * radius;
-  const ringProgress = tier.nextTarget
-    ? Math.max(0.06, Math.min(1, (targetKcal - tier.minKcal) / Math.max(1, tier.nextTarget - tier.minKcal)))
-    : 1;
-  const strokeDashoffset = circumference * (1 - ringProgress);
+  const cardioLen = (displayCardio / denom) * circumference;
+  const strengthLen = (displayStrength / denom) * circumference;
 
-  const cardioPct = todayTotal > 0 ? Math.round((todayCardio / todayTotal) * 100) : 0;
+  const briefText =
+    yesterdayTotal >= safeGoal
+      ? `🌟 昨日消耗 ${yesterdayTotal} kcal（已达标！）已经超棒了，今天继续稳稳拿下！`
+      : yesterdayTotal > 0
+        ? `👏 昨日消耗 ${yesterdayTotal} kcal，已经很棒了！今天继续冲啊 💪`
+        : `☀️ 昨天好好充了电，今天向 ${safeGoal} kcal 目标出发！`;
 
   return (
-    <section
-      className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${tier.gradient} text-white p-5 shadow-lg transition-all duration-500 ${tier.glowClass}`}
-    >
+    <>
+      <CelebrationBurst triggerKey={goalBurstKey} emojis={['🏆', '🎉', '🔥', '💪', '✨']} />
+      <section
+        className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${tier.gradient} text-white p-5 shadow-lg transition-all duration-500 ${tier.glowClass}`}
+      >
       {/* Multi-layer Dynamic SVG Flame Waves at Bottom */}
       <div className={`pointer-events-none absolute inset-x-0 bottom-0 overflow-hidden ${tier.waveHeightClass} transition-all duration-500`}>
         <svg
@@ -292,39 +325,52 @@ export function CalorieHeroCard({
         />
       </div>
 
-      {/* Center Row: Glowing Energy Ring + Food/Fat Burn Visceral Feedback */}
+      {/* Center Row: Unified Goal + Cardio/Strength Donut Ring + Food Burn */}
       <div className="relative mt-3 flex items-center gap-4">
-        <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
-          <svg className="w-24 h-24 -rotate-90" viewBox="0 0 100 100">
+        <div className="relative w-25 h-25 shrink-0 flex items-center justify-center">
+          <svg className="w-25 h-25 -rotate-90" viewBox="0 0 100 100">
             <circle
               cx="50"
               cy="50"
               r={radius}
               fill="none"
               stroke="rgba(255,255,255,0.16)"
-              strokeWidth="8"
+              strokeWidth="8.5"
             />
-            <circle
-              cx="50"
-              cy="50"
-              r={radius}
-              fill="none"
-              stroke={tier.ringColor}
-              strokeWidth="8"
-              strokeLinecap="round"
-              strokeDasharray={circumference}
-              strokeDashoffset={strokeDashoffset}
-              style={{
-                transition: 'stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.4s ease',
-                filter: `drop-shadow(0 0 6px ${tier.ringColor})`,
-              }}
-            />
+            {cardioLen > 0.5 && (
+              <circle
+                cx="50"
+                cy="50"
+                r={radius}
+                fill="none"
+                stroke="#fde047"
+                strokeWidth="8.5"
+                strokeDasharray={`${cardioLen} ${circumference}`}
+                strokeDashoffset={0}
+                style={{ transition: 'all 0.5s ease', filter: 'drop-shadow(0 0 4px rgba(253,224,71,0.6))' }}
+              />
+            )}
+            {strengthLen > 0.5 && (
+              <circle
+                cx="50"
+                cy="50"
+                r={radius}
+                fill="none"
+                stroke="#a5b4fc"
+                strokeWidth="8.5"
+                strokeDasharray={`${strengthLen} ${circumference}`}
+                strokeDashoffset={-cardioLen}
+                style={{ transition: 'all 0.5s ease', filter: 'drop-shadow(0 0 4px rgba(165,180,252,0.6))' }}
+              />
+            )}
           </svg>
           <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
             <span className="text-2xl font-extrabold tracking-tight tabular-nums leading-none">
               {animatedKcal}
             </span>
-            <span className="text-[10px] text-white/75 mt-0.5">kcal</span>
+            <span className="text-[10px] text-white/80 mt-0.5 tabular-nums">
+              {reachedGoal ? '100%+ 🎉' : `${goalPct}%`}
+            </span>
           </div>
         </div>
 
@@ -333,15 +379,16 @@ export function CalorieHeroCard({
             {getFoodBurnText(targetKcal)}
           </div>
 
-          <div className="flex items-center justify-between gap-1.5">
-            {tier.nextTarget ? (
-              <span className="text-[11px] text-white/80 tabular-nums truncate">
-                还差 {Math.max(0, tier.nextTarget - targetKcal)} kcal → {tier.nextTitle}
-              </span>
-            ) : (
-              <span className="text-[11px] text-amber-200 font-semibold">已解锁最高战神特效 👑</span>
-            )}
-
+          <div className="flex items-center justify-between gap-1.5 text-[11px]">
+            <span className="text-white/85 tabular-nums truncate">
+              {reachedGoal ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/25 border border-emerald-300/40 px-2 py-0.5 font-bold text-emerald-100">
+                  🏆 已达标 ({targetKcal}/{safeGoal})
+                </span>
+              ) : (
+                `目标 ${targetKcal}/${safeGoal} kcal`
+              )}
+            </span>
             <div className="flex items-center gap-1 shrink-0">
               <button
                 type="button"
@@ -350,7 +397,7 @@ export function CalorieHeroCard({
                   setShowDumbbellBox((v) => !v);
                   setShowWeightBox(false);
                 }}
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2 py-0.5 text-[11px] font-medium tabular-nums"
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2 py-0.5 font-medium tabular-nums"
               >
                 <Dumbbell className="w-3 h-3 text-indigo-200" />
                 {profile.dumbbellWeightKg}kg
@@ -362,12 +409,23 @@ export function CalorieHeroCard({
                   setShowWeightBox((v) => !v);
                   setShowDumbbellBox(false);
                 }}
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2 py-0.5 text-[11px] font-medium tabular-nums"
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2 py-0.5 font-medium tabular-nums"
               >
                 <Scale className="w-3 h-3 text-emerald-300" />
                 {todayWeight ? `${todayWeight.weightKg}kg` : '体重'}
               </button>
             </div>
+          </div>
+
+          <div className="flex items-center gap-3 text-[11px] text-white/80 tabular-nums">
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-amber-300" />
+              有氧 {todayCardio}
+            </span>
+            <span className="inline-flex items-center gap-1">
+              <span className="w-2 h-2 rounded-full bg-indigo-300" />
+              力量 {todayStrength}
+            </span>
           </div>
         </div>
       </div>
@@ -394,26 +452,16 @@ export function CalorieHeroCard({
         </div>
       )}
 
-      {/* Cardio vs Strength Split Bar */}
-      <div className="relative mt-3">
-        <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden flex">
-          {todayTotal > 0 && (
-            <>
-              <div className="bg-amber-300 h-full transition-all" style={{ width: `${cardioPct}%` }} />
-              <div className="bg-indigo-300 h-full transition-all" style={{ width: `${100 - cardioPct}%` }} />
-            </>
-          )}
+      {/* Goal Reached Celebration Toast */}
+      {goalBanner && (
+        <div className="relative mt-2.5 rounded-2xl bg-amber-300 text-slate-950 px-3 py-2 text-xs font-extrabold text-center shadow-md animate-bounce">
+          {goalBanner}
         </div>
-        <div className="mt-1.5 flex items-center justify-between text-[11px] text-white/80 tabular-nums">
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-amber-300" />
-            有氧 {todayCardio} kcal
-          </span>
-          <span className="flex items-center gap-1.5">
-            <span className="w-2 h-2 rounded-full bg-indigo-300" />
-            力量 {todayStrength} kcal
-          </span>
-        </div>
+      )}
+
+      {/* Compact Yesterday Daily Brief */}
+      <div className="relative mt-3 rounded-2xl bg-black/15 px-3 py-2 text-[11px] font-medium text-white/90 leading-snug">
+        {briefText}
       </div>
 
       {/* Inline Weight Drawer */}
@@ -475,5 +523,6 @@ export function CalorieHeroCard({
         </div>
       )}
     </section>
+    </>
   );
 }

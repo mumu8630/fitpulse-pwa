@@ -1,7 +1,6 @@
 import { Flame, Mic, MicOff, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { CalorieHeroCard } from '../components/CalorieHeroCard';
-import { DailyBriefCard } from '../components/DailyBriefCard';
 import { EditableItemCard } from '../components/EditableItemCard';
 import { SplitCheckinPanel } from '../components/SplitCheckinPanel';
 import { createId, todayDateStr } from '../db/database';
@@ -157,6 +156,8 @@ export function LogPage({
         todayCardio={todayCardio}
         todayStrength={todayStrength}
         todayTotal={todayTotal}
+        dailyGoal={profile.dailyKcalGoal}
+        yesterdayTotal={yesterdayTotal}
         onDateChange={(nextDate) => {
           setDate(nextDate);
           setEditingSplitCheckin(false);
@@ -170,14 +171,6 @@ export function LogPage({
           await onUpdateProfile({ dumbbellWeightKg: w });
           setStatusNote(`已更新单只哑铃重量为 ${w} kg`);
         }}
-      />
-
-      <DailyBriefCard
-        todayTotal={todayTotal}
-        todayCardio={todayCardio}
-        todayStrength={todayStrength}
-        dailyGoal={profile.dailyKcalGoal}
-        yesterdayTotal={yesterdayTotal}
       />
 
       {/* Mode Switcher */}

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILE } from '../../db/database';
-import { calculateItemCalories } from '../calorieCalc';
+import { calculateItemCalories, recommendCalorieGoals } from '../calorieCalc';
 import { BUILTIN_EXERCISES } from '../exercises';
 
 describe('calorieCalc', () => {
@@ -68,5 +68,41 @@ describe('calorieCalc', () => {
       crunch,
     );
     expect(burpeeKcal.kcal).toBeGreaterThan(crunchKcal.kcal);
+  });
+
+  it('recommends realistic daily and weekly calorie goals from height, weight, and sex', () => {
+    const male = recommendCalorieGoals({ weightKg: 75, heightCm: 178, sex: 'male', weeklyDaysGoal: 4 });
+    const female = recommendCalorieGoals({ weightKg: 55, heightCm: 163, sex: 'female', weeklyDaysGoal: 4 });
+    expect(male.dailyKcalGoal).toBeGreaterThanOrEqual(200);
+    expect(male.dailyKcalGoal).toBeLessThanOrEqual(450);
+    expect(male.dailyKcalGoal).toBeGreaterThan(female.dailyKcalGoal);
+    expect(male.weeklyKcalGoal).toBe(male.dailyKcalGoal * 4);
+    expect(male.bmiLabel).toBe('标准');
+    expect(male.idealWeightMax).toBeGreaterThan(male.idealWeightMin);
+  });
+
+  it('computes US Navy body fat, WHR, and adjusts protein/burn by fitnessGoal', () => {
+    const cut = recommendCalorieGoals({
+      weightKg: 75,
+      heightCm: 178,
+      sex: 'male',
+      fitnessGoal: 'cut',
+      activityLevel: 'moderate',
+      waistCm: 80,
+      neckCm: 38,
+      hipCm: 95,
+    });
+    const bulk = recommendCalorieGoals({
+      weightKg: 75,
+      heightCm: 178,
+      sex: 'male',
+      fitnessGoal: 'bulk',
+      activityLevel: 'sedentary',
+    });
+    expect(cut.bodyFatMethod).toBe('navy');
+    expect(cut.whr).toBeCloseTo(0.84, 2);
+    expect(cut.tdee).toBeGreaterThan(bulk.tdee);
+    expect(cut.dailyKcalGoal).toBeGreaterThan(bulk.dailyKcalGoal);
+    expect(bulk.proteinGrams).toBeGreaterThan(cut.proteinGrams);
   });
 });

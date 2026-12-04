@@ -182,3 +182,204 @@
 .animate-border-glow {
   animation: border-glow 2.2s ease-in-out infinite;
 }
+
+@keyframes mascot-press {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-9px);
+  }
+}
+
+@keyframes mascot-curl {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  50% {
+    transform: rotate(-42deg);
+  }
+}
+
+@keyframes mascot-squat {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(8px) scaleY(0.91);
+  }
+}
+
+@keyframes mascot-run {
+  0%, 100% {
+    transform: translateY(0px) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-5px) rotate(3deg);
+  }
+}
+
+@keyframes mascot-leg-a {
+  0%, 100% {
+    transform: rotate(-18deg);
+  }
+  50% {
+    transform: rotate(22deg);
+  }
+}
+
+@keyframes mascot-leg-b {
+  0%, 100% {
+    transform: rotate(22deg);
+  }
+  50% {
+    transform: rotate(-18deg);
+  }
+}
+
+@keyframes mascot-breathe {
+  0%, 100% {
+    transform: scaleY(1);
+  }
+  50% {
+    transform: scaleY(1.06);
+  }
+}
+
+@keyframes mascot-poke {
+  0% {
+    transform: scale(1, 1);
+  }
+  30% {
+    transform: scale(1.16, 0.86);
+  }
+  65% {
+    transform: scale(0.93, 1.09);
+  }
+  100% {
+    transform: scale(1, 1);
+  }
+}
+
+.animate-mascot-press {
+  animation: mascot-press 1.15s ease-in-out infinite;
+}
+
+.animate-mascot-curl {
+  transform-box: fill-box;
+  transform-origin: 20% 20%;
+  animation: mascot-curl 1.25s ease-in-out infinite;
+}
+
+.animate-mascot-squat {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: mascot-squat 1.35s ease-in-out infinite;
+}
+
+.animate-mascot-run {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascot-run 0.55s ease-in-out infinite;
+}
+
+.animate-mascot-leg-a {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: mascot-leg-a 0.55s ease-in-out infinite;
+}
+
+.animate-mascot-leg-b {
+  transform-box: fill-box;
+  transform-origin: top center;
+  animation: mascot-leg-b 0.55s ease-in-out infinite;
+}
+
+.animate-mascot-breathe {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  animation: mascot-breathe 2.6s ease-in-out infinite;
+}
+
+.animate-mascot-poke {
+  animation: mascot-poke 0.42s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes doll-press-body {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1);
+  }
+  50% {
+    transform: translateY(-6px) scaleY(1.04);
+  }
+}
+
+@keyframes doll-lift {
+  0%, 100% {
+    transform: translateY(6px);
+  }
+  50% {
+    transform: translateY(-16px);
+  }
+}
+
+@keyframes doll-squat-deep {
+  0%, 100% {
+    transform: translateY(0px) scaleY(1) scaleX(1);
+  }
+  50% {
+    transform: translateY(14px) scaleY(0.8) scaleX(1.1);
+  }
+}
+
+@keyframes doll-sprint {
+  0%, 100% {
+    transform: translateY(0px) rotate(8deg);
+  }
+  50% {
+    transform: translateY(-10px) rotate(14deg);
+  }
+}
+
+@keyframes doll-lie {
+  0%, 100% {
+    transform: translateY(8px) rotate(-82deg) scaleX(1);
+  }
+  50% {
+    transform: translateY(6px) rotate(-82deg) scaleX(1.05);
+  }
+}
+
+@keyframes doll-super {
+  0%, 100% {
+    transform: translateY(0px) rotate(-3deg);
+  }
+  50% {
+    transform: translateY(-12px) rotate(3deg);
+  }
+}
+
+.animate-doll-press {
+  animation: doll-press-body 1.05s ease-in-out infinite;
+}
+
+.animate-doll-lift {
+  animation: doll-lift 1.05s ease-in-out infinite;
+}
+
+.animate-doll-squat {
+  transform-origin: bottom center;
+  animation: doll-squat-deep 1.2s ease-in-out infinite;
+}
+
+.animate-doll-sprint {
+  animation: doll-sprint 0.45s ease-in-out infinite;
+}
+
+.animate-doll-lie {
+  animation: doll-lie 2.4s ease-in-out infinite;
+}
+
+.animate-doll-super {
+  animation: doll-super 0.85s ease-in-out infinite;
+}

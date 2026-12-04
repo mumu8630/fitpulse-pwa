@@ -9,7 +9,7 @@ interface HistoryPageProps {
   onDeleteWeight: (date: string) => Promise<void>;
 }
 
-type FilterKind = 'all' | 'strength' | 'cardio' | 'huawei';
+type FilterKind = 'all' | 'strength' | 'cardio';
 
 export function HistoryPage({ workouts, weights, onDeleteWorkout, onDeleteWeight }: HistoryPageProps) {
   const [query, setQuery] = useState('');
@@ -26,7 +26,6 @@ export function HistoryPage({ workouts, weights, onDeleteWorkout, onDeleteWeight
     return workouts.filter((w) => {
       if (filter === 'strength' && w.strengthKcal <= 0) return false;
       if (filter === 'cardio' && w.cardioKcal <= 0) return false;
-      if (filter === 'huawei' && w.source === 'manual') return false;
       if (!q) return true;
       return (
         w.date.includes(q) ||
@@ -58,7 +57,6 @@ export function HistoryPage({ workouts, weights, onDeleteWorkout, onDeleteWeight
               ['all', '全部'],
               ['strength', '含力量'],
               ['cardio', '含有氧'],
-              ['huawei', '华为/快捷指令'],
             ] as const
           ).map(([id, label]) => (
             <button
