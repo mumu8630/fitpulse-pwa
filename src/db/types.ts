@@ -1,0 +1,74 @@
+export type MuscleGroup = '胸' | '背' | '腿' | '肩' | '手臂' | '核心' | '全身' | '有氧';
+
+export type ExerciseType = 'cardio' | 'strength';
+
+export type DataSource = 'manual' | 'shortcut' | 'huawei_import';
+
+export interface WorkoutItem {
+  id: string;
+  type: ExerciseType;
+  exerciseId: string;
+  name: string;
+  muscleGroup: MuscleGroup;
+  sets?: number;
+  reps?: number;
+  totalReps?: number;
+  weightKg?: number;
+  distanceKm?: number;
+  durationMin?: number;
+  explicitKcal?: number;
+  estimatedKcal: number;
+  estimationNote: string;
+  unmatched?: boolean;
+}
+
+export interface WorkoutLog {
+  id: string;
+  date: string; // YYYY-MM-DD
+  timestamp: number;
+  rawText: string;
+  items: WorkoutItem[];
+  cardioKcal: number;
+  strengthKcal: number;
+  totalKcal: number;
+  source: DataSource;
+}
+
+export interface WeightLog {
+  date: string; // YYYY-MM-DD (primary key)
+  weightKg: number;
+  bodyFatPct?: number;
+  source: DataSource;
+  updatedAt: number;
+}
+
+export interface AiConfig {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export interface UserProfile {
+  id: 'default';
+  weightKg: number;
+  heightCm: number;
+  age: number;
+  sex: 'male' | 'female';
+  weeklyKcalGoal: number;
+  weeklyDaysGoal: number;
+  aiConfig: AiConfig;
+}
+
+export interface CustomExercise {
+  id: string;
+  name: string;
+  aliases: string[];
+  type: ExerciseType;
+  muscleGroup: MuscleGroup;
+  baseMet: number;
+  secPerRep: number;
+  kcalPerRepPerKgBW: number;
+  loadFactor: number;
+  isDurationBased?: boolean;
+}
