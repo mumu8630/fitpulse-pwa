@@ -1,5 +1,7 @@
-import { Dumbbell, Flame, Mic, MicOff, Plus, Scale, Sparkles, Trash2 } from 'lucide-react';
+import { Flame, Mic, MicOff, Plus, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
+import { CalorieHeroCard } from '../components/CalorieHeroCard';
+import { DailyBriefCard } from '../components/DailyBriefCard';
 import { EditableItemCard } from '../components/EditableItemCard';
 import { SplitCheckinPanel } from '../components/SplitCheckinPanel';
 import { createId, todayDateStr } from '../db/database';
@@ -24,11 +26,7 @@ interface LogPageProps {
   onSavePlan: (plan: WorkoutPlan) => Promise<void>;
 }
 
-const QUICK_EXAMPLES = [
-  '跑步5公里，俯卧撑50个',
-  '卧推60kg 4组10个，引体向上30个',
-  '跳绳消耗320大卡，卷腹60个',
-];
+const QUICK_EXAMPLES: string[] = [];
 
 export function LogPage({
   profile,
@@ -46,26 +44,30 @@ export function LogPage({
   const today = todayDateStr();
   const [date, setDate] = useState(today);
   const [mode, setMode] = useState<'split' | 'quick'>('split');
+  const [editingSplitCheckin, setEditingSplitCheckin] = useState(false);
   const [rawText, setRawText] = useState('');
   const [draftItems, setDraftItems] = useState<WorkoutItem[]>([]);
   const [parsing, setParsing] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
-  const [showWeightBox, setShowWeightBox] = useState(false);
-  const [showDumbbellBox, setShowDumbbellBox] = useState(false);
   const todayWeight = weights.find((w) => w.date === today);
-  const [weightInput, setWeightInput] = useState(String(todayWeight?.weightKg ?? profile.weightKg));
-  const [dumbbellInput, setDumbbellInput] = useState(String(profile.dumbbellWeightKg));
 
   const speech = useSpeechInput((finalChunk) => {
     setRawText((prev) => (prev.trim() ? `${prev.trim()}，${finalChunk}` : finalChunk));
   });
 
   const todayLogs = workouts.filter((w) => w.date === date);
+  const todaySplitLog = todayLogs.find((w) => Boolean(w.planDayId));
   const todayCardio = todayLogs.reduce((s, w) => s + w.cardioKcal, 0);
   const todayStrength = todayLogs.reduce((s, w) => s + w.strengthKcal, 0);
   const todayTotal = todayCardio + todayStrength;
-  const cardioPct = todayTotal > 0 ? Math.round((todayCardio / todayTotal) * 100) : 0;
+
+  const [y, m, d] = date.split('-').map(Number);
+  const prevDt = new Date(Date.UTC(y, (m || 1) - 1, (d || 1) - 1));
+  const yesterdayDate = `${prevDt.getUTCFullYear()}-${String(prevDt.getUTCMonth() + 1).padStart(2, '0')}-${String(prevDt.getUTCDate()).padStart(2, '0')}`;
+  const yesterdayTotal = workouts
+    .filter((w) => w.date === yesterdayDate)
+    .reduce((s, w) => s + w.totalKcal, 0);
 
   const handleParse = async (textOverride?: string) => {
     const text = (textOverride ?? rawText).trim();
@@ -141,136 +143,42 @@ export function LogPage({
     setStatusNote(`已将“${item.name}”保存到个人动作库`);
   };
 
-  const handleSaveTodayWeight = async () => {
-    const val = Number(weightInput);
-    if (!Number.isFinite(val) || val < 25 || val > 250) return;
-    await onSaveWeight({
-      date,
-      weightKg: Number(val.toFixed(1)),
-      source: 'manual',
-      updatedAt: Date.now(),
-    });
-    setShowWeightBox(false);
-    setStatusNote(`已记录 ${date} 体重 ${val.toFixed(1)} kg`);
-  };
-
   const draftTotal = draftItems.reduce((s, i) => s + i.estimatedKcal, 0);
 
   return (
     <div className="space-y-4">
-      {/* Today Summary Card */}
-      <section className="rounded-3xl bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900 text-white p-5 shadow-md">
-        <div className="flex items-center justify-between">
-          <div>
-            <p className="text-xs text-slate-300 font-medium">{date === today ? '今日总消耗' : `${date} 总消耗`}</p>
-            <div className="flex items-baseline gap-1.5 mt-0.5">
-              <span className="text-4xl font-bold tracking-tight tabular-nums">{todayTotal}</span>
-              <span className="text-sm text-slate-300">kcal</span>
-            </div>
-          </div>
-          <div className="flex flex-col items-end gap-2">
-            <input
-              type="date"
-              value={date}
-              onChange={(e) => setDate(e.target.value || today)}
-              className="rounded-xl bg-white/10 px-2.5 py-1 text-xs text-white border border-white/15 focus:outline-none"
-            />
-            <div className="flex items-center gap-1.5">
-              <button
-                type="button"
-                onClick={() => {
-                  setDumbbellInput(String(profile.dumbbellWeightKg));
-                  setShowDumbbellBox((v) => !v);
-                  setShowWeightBox(false);
-                }}
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/20 px-2.5 py-1 text-xs font-medium tabular-nums"
-              >
-                <Dumbbell className="w-3.5 h-3.5 text-indigo-300" />
-                {profile.dumbbellWeightKg}kg
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setShowWeightBox((v) => !v);
-                  setShowDumbbellBox(false);
-                }}
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/20 px-2.5 py-1 text-xs font-medium"
-              >
-                <Scale className="w-3.5 h-3.5 text-emerald-400" />
-                {todayWeight ? `${todayWeight.weightKg} kg` : '记体重'}
-              </button>
-            </div>
-          </div>
-        </div>
+      <CalorieHeroCard
+        date={date}
+        today={today}
+        profile={profile}
+        todayWeight={todayWeight}
+        todaySplitLog={todaySplitLog}
+        editingSplitCheckin={editingSplitCheckin}
+        todayCardio={todayCardio}
+        todayStrength={todayStrength}
+        todayTotal={todayTotal}
+        onDateChange={(nextDate) => {
+          setDate(nextDate);
+          setEditingSplitCheckin(false);
+        }}
+        onToggleEditSplit={() => {
+          setMode('split');
+          setEditingSplitCheckin((v) => !v);
+        }}
+        onSaveWeight={onSaveWeight}
+        onUpdateDumbbell={async (w) => {
+          await onUpdateProfile({ dumbbellWeightKg: w });
+          setStatusNote(`已更新单只哑铃重量为 ${w} kg`);
+        }}
+      />
 
-        <div className="mt-4">
-          <div className="h-2 w-full rounded-full bg-white/10 overflow-hidden flex">
-            {todayTotal > 0 && (
-              <>
-                <div className="bg-orange-400 h-full transition-all" style={{ width: `${cardioPct}%` }} />
-                <div className="bg-indigo-400 h-full transition-all" style={{ width: `${100 - cardioPct}%` }} />
-              </>
-            )}
-          </div>
-          <div className="mt-2 flex items-center justify-between text-xs text-slate-300 tabular-nums">
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-orange-400" />
-              有氧 {todayCardio} kcal
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2 h-2 rounded-full bg-indigo-400" />
-              力量 {todayStrength} kcal
-            </span>
-          </div>
-        </div>
-
-        {showWeightBox && (
-          <div className="mt-3 pt-3 border-t border-white/10 flex items-center gap-2">
-            <input
-              type="number"
-              step="0.1"
-              inputMode="decimal"
-              value={weightInput}
-              onChange={(e) => setWeightInput(e.target.value)}
-              placeholder="体重 kg"
-              className="flex-1 rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-sm text-white placeholder:text-slate-400 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={handleSaveTodayWeight}
-              className="rounded-xl bg-emerald-500 text-slate-950 font-semibold px-4 py-2 text-sm"
-            >
-              保存体重
-            </button>
-          </div>
-        )}
-        {showDumbbellBox && (
-          <div className="mt-3 pt-3 border-t border-white/10 flex items-center gap-2">
-            <input
-              type="number"
-              step="0.5"
-              inputMode="decimal"
-              value={dumbbellInput}
-              onChange={(e) => setDumbbellInput(e.target.value)}
-              placeholder="单只哑铃 kg"
-              className="flex-1 rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-sm text-white placeholder:text-slate-400 focus:outline-none"
-            />
-            <button
-              type="button"
-              onClick={async () => {
-                const val = Number(dumbbellInput);
-                if (!Number.isFinite(val) || val <= 0 || val > 100) return;
-                await onUpdateProfile({ dumbbellWeightKg: Number(val.toFixed(1)) });
-                setShowDumbbellBox(false);
-                setStatusNote(`已更新单只哑铃重量为 ${val.toFixed(1)} kg`);
-              }}
-              className="rounded-xl bg-indigo-500 text-white font-semibold px-4 py-2 text-sm"
-            >
-              更新单只重量
-            </button>
-          </div>
-        )}
-      </section>
+      <DailyBriefCard
+        todayTotal={todayTotal}
+        todayCardio={todayCardio}
+        todayStrength={todayStrength}
+        dailyGoal={profile.dailyKcalGoal}
+        yesterdayTotal={yesterdayTotal}
+      />
 
       {/* Mode Switcher */}
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1">
@@ -296,15 +204,19 @@ export function LogPage({
 
       {mode === 'split' ? (
         <SplitCheckinPanel
+          date={date}
           plan={plan}
           profile={profile}
           customExercises={customExercises}
+          todaySplitLog={todaySplitLog}
+          editingCheckin={editingSplitCheckin}
+          onEditingChange={setEditingSplitCheckin}
           onSavePlan={onSavePlan}
-          onSaveCheckinWorkout={async (items, summaryText) => {
+          onSaveCheckinWorkout={async (items, summaryText, meta) => {
             const cardioKcal = items.filter((i) => i.type === 'cardio').reduce((s, i) => s + i.estimatedKcal, 0);
             const strengthKcal = items.filter((i) => i.type === 'strength').reduce((s, i) => s + i.estimatedKcal, 0);
             await onSaveWorkout({
-              id: createId('wk'),
+              id: meta.existingId ?? createId('wk'),
               date,
               timestamp: Date.now(),
               rawText: summaryText,
@@ -313,8 +225,11 @@ export function LogPage({
               strengthKcal,
               totalKcal: cardioKcal + strengthKcal,
               source: 'manual',
+              planDayId: meta.planDayId,
+              planDayName: meta.planDayName,
+              missedSets: meta.missedSets,
             });
-            setStatusNote(`已记录 ${summaryText} (+${cardioKcal + strengthKcal} kcal)`);
+            setStatusNote(null);
           }}
         />
       ) : (
@@ -323,17 +238,17 @@ export function LogPage({
           <div className="flex items-center justify-between">
             <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
               <Mic className="w-4 h-4 text-indigo-600" />
-              实时录音 / 一句话快录
+              快录
             </h2>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
-              {profile.aiConfig.enabled && profile.aiConfig.apiKey ? 'AI 增强' : '本地秒算'}
+              {profile.aiConfig.enabled && profile.aiConfig.apiKey ? 'AI' : '本地'}
             </span>
           </div>
 
           <button
             type="button"
             onClick={speech.toggle}
-            className={`w-full inline-flex items-center justify-center gap-2 rounded-2xl py-3 text-sm font-semibold transition-all ${
+            className={`w-full inline-flex items-center justify-center gap-2 rounded-2xl py-2.5 text-sm font-semibold transition-all ${
               speech.listening
                 ? 'bg-rose-600 text-white shadow-sm animate-pulse'
                 : 'bg-slate-900 text-white active:scale-[0.99]'
@@ -342,19 +257,19 @@ export function LogPage({
             {speech.listening ? (
               <>
                 <MicOff className="w-4 h-4" />
-                正在实时录音（点击停止）
+                录音中 · 点此停止
               </>
             ) : (
               <>
                 <Mic className="w-4 h-4 text-orange-400" />
-                点击实时录音说话（如“跑步5公里，卧推4组10个”）
+                语音录入
               </>
             )}
           </button>
 
           {speech.interimText && (
             <p className="rounded-xl bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
-              正在识别：{speech.interimText}
+              {speech.interimText}
             </p>
           )}
           {speech.error && <p className="text-xs text-rose-600">{speech.error}</p>}
@@ -363,7 +278,7 @@ export function LogPage({
             rows={3}
             value={rawText}
             onChange={(e) => setRawText(e.target.value)}
-            placeholder="例如：跑步5公里，哑铃卧推4组10个，俯卧撑50个，跳绳消耗280大卡"
+            placeholder="例如：跑步5公里，俯卧撑50个"
             className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-400 focus:outline-none resize-none"
           />
 

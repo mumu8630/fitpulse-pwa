@@ -1,8 +1,9 @@
-import { createId } from '../db/database';
+import { createId, todayDateStr } from '../db/database';
 import type {
   CustomExercise,
   MuscleGroup,
   PlanExercise,
+  SplitCycleRule,
   SplitDayPlan,
   UserProfile,
   WorkoutItem,
@@ -12,23 +13,31 @@ import { calculateItemCalories } from './calorieCalc';
 import { findExerciseByText } from './exercises';
 
 const DAY_HEADER_RE =
-  /^(?:第[一二三四五六七1-7]天|Day\s*[1-7]|分化[一二三A-Ca-c1-3]|周[一二三四五六日]|(?:练)?(?:胸|背|腿|肩|手臂|推|拉|推日|拉日|腿日|上肢|下肢|全身)(?:日|训练)?(?:[：:\-·\s]|$))/i;
+  /^(?:第[一二三四五六七1-7]天|Day\s*[1-7]|分化[一二三A-Ca-c1-3]|周[一二三四五六日]|(?:练)?(?:胸|背|腿|肩|手臂|推|拉|推日|拉日|腿日|上肢|下肢|全身)(?:日|训练)?)(?:[^：:\n]*?)(?:[：:]|$)/i;
 
 function parseSetsReps(line: string): { sets: number; reps: number; weightKg?: number } {
   let weightKg: number | undefined;
   const kgMatch = line.match(/(\d+(?:\.\d+)?)\s*(?:kg|公斤|千克)/i);
   if (kgMatch) weightKg = Number(kgMatch[1]);
 
-  const sr =
-    line.match(/(\d+)\s*组\s*(?:每组)?\s*(\d+)\s*(?:个|次|下)?/) ??
-    line.match(/(\d+)\s*[xX×*]\s*(\d+)/);
-
-  if (sr) {
+  const explicitSetsReps = line.match(/(\d+)\s*组\s*(?:每组)?\s*(\d+)\s*(?:个|次|下)?/);
+  if (explicitSetsReps) {
     return {
-      sets: Math.max(1, Number(sr[1])),
-      reps: Math.max(1, Number(sr[2])),
+      sets: Math.max(1, Number(explicitSetsReps[1])),
+      reps: Math.max(1, Number(explicitSetsReps[2])),
       weightKg,
     };
+  }
+
+  const mulMatch = line.match(/(\d+)\s*[xX×*]\s*(\d+)/);
+  if (mulMatch) {
+    const a = Math.max(1, Number(mulMatch[1]));
+    const b = Math.max(1, Number(mulMatch[2]));
+    // e.g. "15×5", "20×4", "15×8" -> reps × sets; "4×12" -> sets × reps
+    if (a > b && a >= 8) {
+      return { sets: b, reps: a, weightKg };
+    }
+    return { sets: a, reps: b, weightKg };
   }
 
   const repsOnly = line.match(/(\d+)\s*(?:个|次|下)/);
@@ -37,6 +46,37 @@ function parseSetsReps(line: string): { sets: number; reps: number; weightKg?: n
   }
 
   return { sets: 4, reps: 12, weightKg };
+}
+
+function inferMuscleAndDumbbell(name: string): { muscleGroup: MuscleGroup; useDumbbell?: 'pair' | 'single' } {
+  if (/飞鸟|推胸|卧推|夹胸|俯卧撑/.test(name)) {
+    return { muscleGroup: '胸', useDumbbell: /俯卧撑/.test(name) ? undefined : 'pair' };
+  }
+  if (/划船|下拉|引体|硬拉/.test(name)) {
+    return { muscleGroup: '背', useDumbbell: /单臂/.test(name) ? 'single' : /哑铃/.test(name) ? 'pair' : undefined };
+  }
+  if (/深蹲|箭步|腿|提踵|臀/.test(name)) {
+    return { muscleGroup: '腿', useDumbbell: /高脚杯/.test(name) ? 'single' : /哑铃/.test(name) ? 'pair' : undefined };
+  }
+  if (/推肩|推举|侧平举|提拉|面拉|肩/.test(name)) {
+    return { muscleGroup: '肩', useDumbbell: /面拉/.test(name) ? undefined : 'pair' };
+  }
+  if (/弯举|臂屈伸|下压|二头|三头/.test(name)) {
+    return { muscleGroup: '手臂', useDumbbell: /板凳|双杠/.test(name) ? undefined : 'pair' };
+  }
+  if (/卷腹|蹬车|提膝|平板|核心|转体|举腿/.test(name)) {
+    return { muscleGroup: '核心' };
+  }
+  return { muscleGroup: '全身' };
+}
+
+function cleanPlanExerciseName(seg: string): string {
+  return seg
+    .replace(/(\d+(?:\.\d+)?)\s*(?:kg|公斤|千克)/gi, '')
+    .replace(/(\d+)\s*组\s*(?:每组)?\s*(\d+)\s*(?:个|次|下)?/gi, '')
+    .replace(/(\d+)\s*[xX×*]\s*(\d+)/g, '')
+    .replace(/(\d+)\s*(?:个|次|下)/g, '')
+    .trim();
 }
 
 export function parseSplitPlanText(
@@ -66,32 +106,55 @@ export function parseSplitPlanText(
   };
 
   for (const line of lines) {
-    const isHeader = DAY_HEADER_RE.test(line) && !/(\d+\s*组|\d+\s*[xX×*]\s*\d+|\d+\s*(?:个|次))/.test(line);
-    if (isHeader) {
+    let bodyLine = line;
+    // Check if line starts with a day header (with optional ":" / "：" followed by exercises on the same line)
+    const colonIdx = line.search(/[：:]/);
+    if (colonIdx !== -1) {
+      const prefix = line.slice(0, colonIdx).trim();
+      const rest = line.slice(colonIdx + 1).trim();
+      if (/^(?:第[一二三四五六七1-7]天|Day\s*[1-7]|分化|周[一二三四五六日]|胸|背|腿|肩|推|拉|上肢|下肢|全身)/i.test(prefix)) {
+        ensureDay(prefix);
+        if (!rest) continue;
+        bodyLine = rest;
+      }
+    } else if (DAY_HEADER_RE.test(line) && !/(\d+\s*组|\d+\s*[xX×*]\s*\d+|\d+\s*(?:个|次))/.test(line)) {
       ensureDay(line.replace(/[：:]+$/, ''));
       continue;
     }
 
-    // Split inline comma-separated exercises on the same line
-    const segments = line.split(/[，,、;；]+/).map((s) => s.trim()).filter(Boolean);
+    const segments = bodyLine.split(/[，,、;；]+/).map((s) => s.trim()).filter(Boolean);
     for (const seg of segments) {
       const matched = findExerciseByText(seg, customExercises);
-      if (!matched) continue;
-
-      const day = ensureDay();
-      const { def } = matched;
       const { sets, reps, weightKg } = parseSetsReps(seg);
+      const day = ensureDay();
 
-      day.exercises.push({
-        id: createId('pe'),
-        exerciseId: def.id,
-        name: def.name,
-        muscleGroup: def.muscleGroup,
-        targetSets: sets,
-        targetReps: reps,
-        useDumbbell: def.dumbbellMode,
-        customWeightKg: weightKg,
-      });
+      if (matched) {
+        const { def } = matched;
+        day.exercises.push({
+          id: createId('pe'),
+          exerciseId: def.id,
+          name: def.name,
+          muscleGroup: def.muscleGroup,
+          targetSets: sets,
+          targetReps: reps,
+          useDumbbell: def.dumbbellMode,
+          customWeightKg: weightKg,
+        });
+      } else {
+        const cleanedName = cleanPlanExerciseName(seg);
+        if (!cleanedName) continue;
+        const inferred = inferMuscleAndDumbbell(cleanedName);
+        day.exercises.push({
+          id: createId('pe'),
+          exerciseId: `custom_${cleanedName}`,
+          name: cleanedName,
+          muscleGroup: inferred.muscleGroup,
+          targetSets: sets,
+          targetReps: reps,
+          useDumbbell: inferred.useDumbbell,
+          customWeightKg: weightKg,
+        });
+      }
     }
   }
 
@@ -195,19 +258,6 @@ export async function parseSplitPlanWithAi(
   }
 }
 
-export async function fetchDouyinCaption(url: string): Promise<{ ok: boolean; text?: string; error?: string }> {
-  try {
-    const res = await fetch(`/api/parse-douyin?url=${encodeURIComponent(url.trim())}`);
-    const data = (await res.json()) as { ok: boolean; text?: string; error?: string };
-    return data;
-  } catch {
-    return {
-      ok: false,
-      error: '当前环境不支持服务端抓取（需部署在 Cloudflare Pages），请直接复制视频文案粘贴到下方解析',
-    };
-  }
-}
-
 export interface CheckinState {
   completedSets: number;
   skipped: boolean;
@@ -276,5 +326,63 @@ export function buildCheckinSummary(
     missedSets,
     totalKcal,
     items,
+  };
+}
+
+export type ScheduleResolution =
+  | { status: 'upcoming'; daysUntil: number; cycleNumber: 0 }
+  | { status: 'rest'; restDayInCycle: number; cycleNumber: number }
+  | { status: 'train'; dayIndex: number; day: SplitDayPlan; cycleNumber: number };
+
+function parseUtcDayMs(dateStr: string): number {
+  const [y, m, d] = dateStr.split('-').map(Number);
+  return Date.UTC(y, (m || 1) - 1, d || 1);
+}
+
+export function resolveScheduleForDate(dateStr: string, plan: WorkoutPlan): ScheduleResolution {
+  const days = plan.days;
+  const n = Math.max(1, days.length);
+  const startDate = plan.schedule?.startDate || todayDateStr();
+
+  let trainDays = 3;
+  let restDays = 1;
+  if (plan.schedule && typeof plan.schedule.trainDays === 'number' && typeof plan.schedule.restDays === 'number') {
+    trainDays = Math.max(1, Math.min(7, plan.schedule.trainDays));
+    restDays = Math.max(0, Math.min(4, plan.schedule.restDays));
+  } else if (plan.schedule?.rule) {
+    const legacy: Record<SplitCycleRule, [number, number]> = {
+      '3on1off': [3, 1],
+      '3on0off': [3, 0],
+      '3on2off': [3, 2],
+      '2on1off': [2, 1],
+    };
+    [trainDays, restDays] = legacy[plan.schedule.rule] ?? [3, 1];
+  }
+
+  const diffDays = Math.round((parseUtcDayMs(dateStr) - parseUtcDayMs(startDate)) / 86400000);
+  if (diffDays < 0) {
+    return { status: 'upcoming', daysUntil: -diffDays, cycleNumber: 0 };
+  }
+
+  const cycleLen = trainDays + restDays;
+  const pos = diffDays % cycleLen;
+  const completedCycles = Math.floor(diffDays / cycleLen);
+  const cycleNumber = completedCycles + 1;
+
+  if (pos >= trainDays) {
+    return {
+      status: 'rest',
+      restDayInCycle: pos - trainDays + 1,
+      cycleNumber,
+    };
+  }
+
+  const totalTrainSeq = completedCycles * trainDays + pos;
+  const dayIndex = totalTrainSeq % n;
+  return {
+    status: 'train',
+    dayIndex,
+    day: days[dayIndex] ?? days[0],
+    cycleNumber,
   };
 }

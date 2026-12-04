@@ -32,6 +32,9 @@ export interface WorkoutLog {
   strengthKcal: number;
   totalKcal: number;
   source: DataSource;
+  planDayId?: string;
+  planDayName?: string;
+  missedSets?: number;
 }
 
 export interface WeightLog {
@@ -56,6 +59,7 @@ export interface UserProfile {
   heightCm: number;
   age: number;
   sex: 'male' | 'female';
+  dailyKcalGoal: number;
   weeklyKcalGoal: number;
   weeklyDaysGoal: number;
   aiConfig: AiConfig;
@@ -78,11 +82,21 @@ export interface SplitDayPlan {
   exercises: PlanExercise[];
 }
 
+export type SplitCycleRule = '3on1off' | '3on0off' | '3on2off' | '2on1off';
+
+export interface SplitSchedule {
+  startDate: string; // YYYY-MM-DD
+  trainDays: number; // 1..7
+  restDays: number; // 0..4
+  rule?: SplitCycleRule; // legacy compat
+}
+
 export interface WorkoutPlan {
   id: 'default_split';
   name: string;
   sourceUrl?: string;
   days: SplitDayPlan[];
+  schedule?: SplitSchedule;
   updatedAt: number;
 }
 

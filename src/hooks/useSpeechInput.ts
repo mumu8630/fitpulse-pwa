@@ -63,7 +63,7 @@ export function useSpeechInput(onFinalText: (text: string) => void) {
   const start = useCallback(() => {
     const Ctor = getSpeechCtor();
     if (!Ctor) {
-      setError('当前浏览器不支持实时语音识别，请用 Safari 打开或直接使用文字快录');
+      setError('当前浏览器不支持实时语音，请用 Safari 打开或直接打字');
       return;
     }
 
@@ -95,11 +95,11 @@ export function useSpeechInput(onFinalText: (text: string) => void) {
 
     rec.onerror = (ev) => {
       if (ev.error === 'not-allowed' || ev.error === 'service-not-allowed') {
-        setError('未获得麦克风或语音识别权限：请在 iOS 设置 → Safari → 麦克风 中允许访问（如桌面图标模式受限，可直接在 Safari 标签页打开使用）');
+        setError('请允许麦克风权限（若桌面图标模式受限，请用 Safari 打开）');
       } else if (ev.error === 'no-speech') {
-        setError('未检测到声音，请靠近麦克风重试');
+        setError('未检测到声音');
       } else if (ev.error !== 'aborted') {
-        setError(`语音识别中断 (${ev.error})`);
+        setError(`识别中断 (${ev.error})`);
       }
       setListening(false);
     };

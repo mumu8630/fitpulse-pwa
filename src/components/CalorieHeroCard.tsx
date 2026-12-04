@@ -1,0 +1,479 @@
+import { Check, Dumbbell, Scale } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import type { UserProfile, WeightLog, WorkoutLog } from '../db/types';
+
+interface CalorieHeroCardProps {
+  date: string;
+  today: string;
+  profile: UserProfile;
+  todayWeight?: WeightLog;
+  todaySplitLog?: WorkoutLog;
+  editingSplitCheckin: boolean;
+  todayCardio: number;
+  todayStrength: number;
+  todayTotal: number;
+  onDateChange: (nextDate: string) => void;
+  onToggleEditSplit: () => void;
+  onSaveWeight: (weight: WeightLog) => Promise<void>;
+  onUpdateDumbbell: (weightKg: number) => Promise<void>;
+}
+
+interface RankTier {
+  level: number;
+  title: string;
+  emoji: string;
+  gradient: string;
+  ringColor: string;
+  waveColor1: string;
+  waveColor2: string;
+  waveHeightClass: string;
+  glowClass: string;
+  emberCount: number;
+  emberEmojis: string[];
+  minKcal: number;
+  nextTarget?: number;
+  nextTitle?: string;
+}
+
+const PREVIEW_STEPS = [0, 80, 220, 380, 560];
+
+function getRankTier(kcal: number): RankTier {
+  if (kcal >= 500) {
+    return {
+      level: 5,
+      title: '健身房战神',
+      emoji: '👑',
+      gradient: 'from-fuchsia-700 via-rose-600 to-amber-500',
+      ringColor: '#fde047',
+      waveColor1: 'rgba(253, 224, 71, 0.32)',
+      waveColor2: 'rgba(251, 146, 60, 0.38)',
+      waveHeightClass: 'h-20',
+      glowClass: 'animate-border-glow',
+      emberCount: 8,
+      emberEmojis: ['🔥', '🚀', '⚡', '👑'],
+      minKcal: 500,
+    };
+  }
+  if (kcal >= 300) {
+    return {
+      level: 4,
+      title: '暴汗狂魔',
+      emoji: '⚡',
+      gradient: 'from-rose-600 via-red-600 to-amber-500',
+      ringColor: '#fef08a',
+      waveColor1: 'rgba(253, 186, 116, 0.28)',
+      waveColor2: 'rgba(251, 113, 133, 0.32)',
+      waveHeightClass: 'h-16',
+      glowClass: 'animate-border-glow',
+      emberCount: 6,
+      emberEmojis: ['🔥', '💥', '⚡'],
+      minKcal: 300,
+      nextTarget: 500,
+      nextTitle: '健身房战神',
+    };
+  }
+  if (kcal >= 150) {
+    return {
+      level: 3,
+      title: '燃脂机器',
+      emoji: '🔥',
+      gradient: 'from-orange-600 via-orange-500 to-rose-600',
+      ringColor: '#fde047',
+      waveColor1: 'rgba(254, 215, 170, 0.24)',
+      waveColor2: 'rgba(251, 146, 60, 0.28)',
+      waveHeightClass: 'h-12',
+      glowClass: '',
+      emberCount: 4,
+      emberEmojis: ['🔥', '✨'],
+      minKcal: 150,
+      nextTarget: 300,
+      nextTitle: '暴汗狂魔',
+    };
+  }
+  if (kcal > 0) {
+    return {
+      level: 2,
+      title: '微微出汗',
+      emoji: '💧',
+      gradient: 'from-sky-500 via-cyan-500 to-teal-500',
+      ringColor: '#e0f2fe',
+      waveColor1: 'rgba(255, 255, 255, 0.22)',
+      waveColor2: 'rgba(186, 230, 253, 0.28)',
+      waveHeightClass: 'h-9',
+      glowClass: '',
+      emberCount: 3,
+      emberEmojis: ['💧', '✨'],
+      minKcal: 1,
+      nextTarget: 150,
+      nextTitle: '燃脂机器',
+    };
+  }
+  return {
+    level: 1,
+    title: '沙发土豆',
+    emoji: '🛋️',
+    gradient: 'from-slate-900 via-slate-900 to-indigo-950',
+    ringColor: '#38bdf8',
+    waveColor1: 'rgba(56, 189, 248, 0.08)',
+    waveColor2: 'rgba(99, 102, 241, 0.1)',
+    waveHeightClass: 'h-5',
+    glowClass: '',
+    emberCount: 0,
+    emberEmojis: [],
+    minKcal: 0,
+    nextTarget: 150,
+    nextTitle: '燃脂机器',
+  };
+}
+
+function getFoodBurnText(kcal: number): string {
+  const fatGrams = Math.round(kcal / 7.7);
+  if (kcal === 0) return '目标：先烧掉 1 罐可乐 (140 kcal) 🥤';
+  if (kcal < 140) return `已燃掉 ${fatGrams}g 纯脂肪 · 正在蒸发可乐 🥤`;
+  if (kcal < 300) return `已蒸发 ${(kcal / 140).toFixed(1)} 罐可乐 🥤 · 燃脂 ${fatGrams}g`;
+  if (kcal < 500) return `已消灭 ${(kcal / 260).toFixed(1)} 杯奶茶 🧋 · 燃脂 ${fatGrams}g`;
+  return `已干掉 ${(kcal / 320).toFixed(1)} 份炸鸡腿 🍗 · 燃脂 ${fatGrams}g`;
+}
+
+export function CalorieHeroCard({
+  date,
+  today,
+  profile,
+  todayWeight,
+  todaySplitLog,
+  editingSplitCheckin,
+  todayCardio,
+  todayStrength,
+  todayTotal,
+  onDateChange,
+  onToggleEditSplit,
+  onSaveWeight,
+  onUpdateDumbbell,
+}: CalorieHeroCardProps) {
+  const [previewIdx, setPreviewIdx] = useState<number | null>(null);
+  const [showWeightBox, setShowWeightBox] = useState(false);
+  const [showDumbbellBox, setShowDumbbellBox] = useState(false);
+  const [weightInput, setWeightInput] = useState(String(todayWeight?.weightKg ?? profile.weightKg));
+  const [dumbbellInput, setDumbbellInput] = useState(String(profile.dumbbellWeightKg));
+
+  const targetKcal = previewIdx !== null ? PREVIEW_STEPS[previewIdx] : todayTotal;
+  const tier = getRankTier(targetKcal);
+
+  // Smooth rolling number animation
+  const [animatedKcal, setAnimatedKcal] = useState(targetKcal);
+  const prevTargetRef = useRef(targetKcal);
+  useEffect(() => {
+    const startVal = prevTargetRef.current;
+    const endVal = targetKcal;
+    if (startVal === endVal) return;
+
+    const startTime = performance.now();
+    const duration = 520;
+    let rafId = 0;
+
+    const tick = (now: number) => {
+      const t = Math.min(1, (now - startTime) / duration);
+      const eased = 1 - Math.pow(1 - t, 3);
+      setAnimatedKcal(Math.round(startVal + (endVal - startVal) * eased));
+      if (t < 1) {
+        rafId = requestAnimationFrame(tick);
+      } else {
+        prevTargetRef.current = endVal;
+      }
+    };
+    rafId = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(rafId);
+  }, [targetKcal]);
+
+  // Level-Up crit pop
+  const prevLevelRef = useRef(tier.level);
+  const [levelUpBanner, setLevelUpBanner] = useState<{ key: number; label: string } | null>(null);
+  useEffect(() => {
+    if (tier.level > prevLevelRef.current) {
+      setLevelUpBanner({ key: Date.now(), label: `UP! 晋级 LV.${tier.level} ${tier.title}` });
+      const timer = window.setTimeout(() => setLevelUpBanner(null), 1750);
+      prevLevelRef.current = tier.level;
+      return () => window.clearTimeout(timer);
+    }
+    prevLevelRef.current = tier.level;
+  }, [tier.level, tier.title]);
+
+  // Energy ring math
+  const radius = 42;
+  const circumference = 2 * Math.PI * radius;
+  const ringProgress = tier.nextTarget
+    ? Math.max(0.06, Math.min(1, (targetKcal - tier.minKcal) / Math.max(1, tier.nextTarget - tier.minKcal)))
+    : 1;
+  const strokeDashoffset = circumference * (1 - ringProgress);
+
+  const cardioPct = todayTotal > 0 ? Math.round((todayCardio / todayTotal) * 100) : 0;
+
+  return (
+    <section
+      className={`relative overflow-hidden rounded-3xl bg-gradient-to-br ${tier.gradient} text-white p-5 shadow-lg transition-all duration-500 ${tier.glowClass}`}
+    >
+      {/* Multi-layer Dynamic SVG Flame Waves at Bottom */}
+      <div className={`pointer-events-none absolute inset-x-0 bottom-0 overflow-hidden ${tier.waveHeightClass} transition-all duration-500`}>
+        <svg
+          viewBox="0 0 1200 120"
+          preserveAspectRatio="none"
+          className="w-[200%] h-full animate-wave"
+        >
+          <path
+            d="M0,60 C150,110 300,10 450,60 C600,110 750,10 900,60 C1050,110 1200,10 1200,60 L1200,120 L0,120 Z"
+            fill={tier.waveColor1}
+          />
+        </svg>
+        <svg
+          viewBox="0 0 1200 120"
+          preserveAspectRatio="none"
+          className="absolute inset-0 w-[200%] h-full animate-wave-reverse"
+        >
+          <path
+            d="M0,75 C180,20 320,115 500,70 C680,25 840,115 1020,70 C1120,45 1200,80 1200,75 L1200,120 L0,120 Z"
+            fill={tier.waveColor2}
+          />
+        </svg>
+      </div>
+
+      {/* Rising Embers */}
+      {tier.emberCount > 0 && (
+        <div className="pointer-events-none absolute inset-0 overflow-hidden select-none">
+          {Array.from({ length: tier.emberCount }).map((_, idx) => (
+            <span
+              key={idx}
+              style={{
+                left: `${8 + ((idx * 17) % 84)}%`,
+                bottom: '-6px',
+                animationDelay: `${(idx % 4) * 0.5}s`,
+                animationDuration: `${1.9 + (idx % 3) * 0.45}s`,
+              }}
+              className="absolute text-base opacity-0 animate-ember"
+            >
+              {tier.emberEmojis[idx % tier.emberEmojis.length]}
+            </span>
+          ))}
+        </div>
+      )}
+
+      {/* Level-Up Crit Pop */}
+      {levelUpBanner && (
+        <div
+          key={levelUpBanner.key}
+          className="pointer-events-none absolute top-3 right-4 z-20 rounded-full bg-amber-300 text-slate-950 px-3 py-1 text-xs font-extrabold shadow-lg animate-level-up"
+        >
+          {levelUpBanner.label}
+        </div>
+      )}
+
+      {/* Top Row: Rank Badge + Date/Weight Controls */}
+      <div className="relative flex items-center justify-between gap-2">
+        <button
+          type="button"
+          onClick={() =>
+            setPreviewIdx((idx) => (idx === null ? 0 : idx + 1 >= PREVIEW_STEPS.length ? null : idx + 1))
+          }
+          className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/25 backdrop-blur-xs px-2.5 py-1 text-[11px] font-bold active:scale-95 transition-transform"
+        >
+          <span>{tier.emoji}</span>
+          <span>
+            LV.{tier.level} {tier.title}
+          </span>
+          <span className="opacity-70 text-[10px]">
+            {previewIdx !== null ? `· 预览 ${previewIdx + 1}/5` : '· 换色'}
+          </span>
+        </button>
+
+        <input
+          type="date"
+          value={date}
+          onChange={(e) => onDateChange(e.target.value || today)}
+          className="rounded-xl bg-white/15 px-2.5 py-1 text-xs text-white border border-white/20 focus:outline-none"
+        />
+      </div>
+
+      {/* Center Row: Glowing Energy Ring + Food/Fat Burn Visceral Feedback */}
+      <div className="relative mt-3 flex items-center gap-4">
+        <div className="relative w-24 h-24 shrink-0 flex items-center justify-center">
+          <svg className="w-24 h-24 -rotate-90" viewBox="0 0 100 100">
+            <circle
+              cx="50"
+              cy="50"
+              r={radius}
+              fill="none"
+              stroke="rgba(255,255,255,0.16)"
+              strokeWidth="8"
+            />
+            <circle
+              cx="50"
+              cy="50"
+              r={radius}
+              fill="none"
+              stroke={tier.ringColor}
+              strokeWidth="8"
+              strokeLinecap="round"
+              strokeDasharray={circumference}
+              strokeDashoffset={strokeDashoffset}
+              style={{
+                transition: 'stroke-dashoffset 0.55s cubic-bezier(0.22, 1, 0.36, 1), stroke 0.4s ease',
+                filter: `drop-shadow(0 0 6px ${tier.ringColor})`,
+              }}
+            />
+          </svg>
+          <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+            <span className="text-2xl font-extrabold tracking-tight tabular-nums leading-none">
+              {animatedKcal}
+            </span>
+            <span className="text-[10px] text-white/75 mt-0.5">kcal</span>
+          </div>
+        </div>
+
+        <div className="flex-1 min-w-0 space-y-2">
+          <div className="rounded-2xl bg-black/20 backdrop-blur-xs px-3 py-2 text-xs font-medium text-white/95 leading-snug">
+            {getFoodBurnText(targetKcal)}
+          </div>
+
+          <div className="flex items-center justify-between gap-1.5">
+            {tier.nextTarget ? (
+              <span className="text-[11px] text-white/80 tabular-nums truncate">
+                还差 {Math.max(0, tier.nextTarget - targetKcal)} kcal → {tier.nextTitle}
+              </span>
+            ) : (
+              <span className="text-[11px] text-amber-200 font-semibold">已解锁最高战神特效 👑</span>
+            )}
+
+            <div className="flex items-center gap-1 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setDumbbellInput(String(profile.dumbbellWeightKg));
+                  setShowDumbbellBox((v) => !v);
+                  setShowWeightBox(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2 py-0.5 text-[11px] font-medium tabular-nums"
+              >
+                <Dumbbell className="w-3 h-3 text-indigo-200" />
+                {profile.dumbbellWeightKg}kg
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setWeightInput(String(todayWeight?.weightKg ?? profile.weightKg));
+                  setShowWeightBox((v) => !v);
+                  setShowDumbbellBox(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2 py-0.5 text-[11px] font-medium tabular-nums"
+              >
+                <Scale className="w-3 h-3 text-emerald-300" />
+                {todayWeight ? `${todayWeight.weightKg}kg` : '体重'}
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Fixed Top Check-In Status Pill */}
+      {todaySplitLog && (
+        <div className="relative mt-3 flex items-center justify-between rounded-2xl bg-emerald-500/25 border border-emerald-300/40 px-3 py-2 text-xs">
+          <span className="inline-flex items-center gap-1.5 font-semibold text-white">
+            <span className="w-4 h-4 rounded-full bg-emerald-400 text-slate-950 flex items-center justify-center">
+              <Check className="w-3 h-3" strokeWidth={3} />
+            </span>
+            已打卡 · {todaySplitLog.planDayName || '三分化'}
+            {(todaySplitLog.missedSets ?? 0) > 0 && (
+              <span className="text-amber-200 tabular-nums">（缺 {todaySplitLog.missedSets} 组）</span>
+            )}
+          </span>
+          <button
+            type="button"
+            onClick={onToggleEditSplit}
+            className="rounded-lg bg-white/90 text-slate-900 px-2.5 py-0.5 font-semibold text-[11px]"
+          >
+            {editingSplitCheckin ? '收起' : '修改'}
+          </button>
+        </div>
+      )}
+
+      {/* Cardio vs Strength Split Bar */}
+      <div className="relative mt-3">
+        <div className="h-1.5 w-full rounded-full bg-white/15 overflow-hidden flex">
+          {todayTotal > 0 && (
+            <>
+              <div className="bg-amber-300 h-full transition-all" style={{ width: `${cardioPct}%` }} />
+              <div className="bg-indigo-300 h-full transition-all" style={{ width: `${100 - cardioPct}%` }} />
+            </>
+          )}
+        </div>
+        <div className="mt-1.5 flex items-center justify-between text-[11px] text-white/80 tabular-nums">
+          <span className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-amber-300" />
+            有氧 {todayCardio} kcal
+          </span>
+          <span className="flex items-center gap-1.5">
+            <span className="w-2 h-2 rounded-full bg-indigo-300" />
+            力量 {todayStrength} kcal
+          </span>
+        </div>
+      </div>
+
+      {/* Inline Weight Drawer */}
+      {showWeightBox && (
+        <div className="relative mt-3 pt-3 border-t border-white/15 flex items-center gap-2">
+          <input
+            type="number"
+            step="0.1"
+            inputMode="decimal"
+            value={weightInput}
+            onChange={(e) => setWeightInput(e.target.value)}
+            placeholder="体重 kg"
+            className="flex-1 rounded-xl bg-white/15 border border-white/20 px-3 py-2 text-sm text-white placeholder:text-white/50 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={async () => {
+              const val = Number(weightInput);
+              if (!Number.isFinite(val) || val < 25 || val > 250) return;
+              await onSaveWeight({
+                date,
+                weightKg: Number(val.toFixed(1)),
+                source: 'manual',
+                updatedAt: Date.now(),
+              });
+              setShowWeightBox(false);
+            }}
+            className="rounded-xl bg-emerald-400 text-slate-950 font-semibold px-4 py-2 text-sm"
+          >
+            保存体重
+          </button>
+        </div>
+      )}
+
+      {/* Inline Dumbbell Drawer */}
+      {showDumbbellBox && (
+        <div className="relative mt-3 pt-3 border-t border-white/15 flex items-center gap-2">
+          <input
+            type="number"
+            step="0.5"
+            inputMode="decimal"
+            value={dumbbellInput}
+            onChange={(e) => setDumbbellInput(e.target.value)}
+            placeholder="单只哑铃 kg"
+            className="flex-1 rounded-xl bg-white/15 border border-white/20 px-3 py-2 text-sm text-white placeholder:text-white/50 focus:outline-none"
+          />
+          <button
+            type="button"
+            onClick={async () => {
+              const val = Number(dumbbellInput);
+              if (!Number.isFinite(val) || val <= 0 || val > 100) return;
+              await onUpdateDumbbell(Number(val.toFixed(1)));
+              setShowDumbbellBox(false);
+            }}
+            className="rounded-xl bg-indigo-400 text-slate-950 font-semibold px-4 py-2 text-sm"
+          >
+            更新单只重量
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}

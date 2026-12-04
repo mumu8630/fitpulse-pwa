@@ -1,5 +1,17 @@
-import { Award, Flame, Footprints, TrendingDown, TrendingUp } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import {
+  Award,
+  Eye,
+  EyeOff,
+  Flame,
+  Footprints,
+  GripVertical,
+  Pin,
+  SlidersHorizontal,
+  TrendingDown,
+  TrendingUp,
+  X,
+} from 'lucide-react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
   Bar,
   BarChart,
@@ -20,6 +32,9 @@ import {
   buildStrengthProgress,
   buildWeightCalorieSeries,
   getStrengthExerciseNames,
+  type CalorieTrendPoint,
+  type HeatmapCell,
+  type StrengthProgressPoint,
   type TimeRange,
 } from '../engine/analytics';
 
@@ -29,6 +44,43 @@ interface TrendsPageProps {
   weights: WeightLog[];
 }
 
+type TrendCardId = 'calories' | 'heatmap' | 'strength' | 'cardio' | 'weight';
+
+interface TrendCardConfig {
+  id: TrendCardId;
+  visible: boolean;
+}
+
+const CARD_LABELS: Record<TrendCardId, string> = {
+  calories: '每日热量消耗',
+  heatmap: '打卡热力图与目标',
+  strength: '力量动作进步曲线',
+  cardio: '有氧里程周累计',
+  weight: '体重变化 × 训练消耗',
+};
+
+const DEFAULT_LAYOUT: TrendCardConfig[] = [
+  { id: 'calories', visible: true },
+  { id: 'weight', visible: true },
+  { id: 'heatmap', visible: true },
+  { id: 'strength', visible: true },
+  { id: 'cardio', visible: true },
+];
+
+const LAYOUT_STORAGE_KEY = 'fitpulse_trends_layout_v1';
+
+function loadSavedLayout(): TrendCardConfig[] {
+  try {
+    const raw = localStorage.getItem(LAYOUT_STORAGE_KEY);
+    if (!raw) return DEFAULT_LAYOUT;
+    const parsed = JSON.parse(raw) as TrendCardConfig[];
+    if (!Array.isArray(parsed) || parsed.length !== DEFAULT_LAYOUT.length) return DEFAULT_LAYOUT;
+    return parsed;
+  } catch {
+    return DEFAULT_LAYOUT;
+  }
+}
+
 const RANGES: Array<{ id: TimeRange; label: string }> = [
   { id: '7d', label: '7天' },
   { id: '30d', label: '30天' },
@@ -36,9 +88,93 @@ const RANGES: Array<{ id: TimeRange; label: string }> = [
   { id: 'all', label: '全部' },
 ];
 
+function getTrendMotivation(wowDeltaPct: number | null, currentStreak: number, totalKcal: number) {
+  if (wowDeltaPct !== null && wowDeltaPct >= 15) {
+    return {
+      gradient: 'from-orange-500 via-rose-500 to-amber-500',
+      emoji: '🔥',
+      headline: '火力全开，直接起飞！',
+      subline: `比上周多烧了 ${wowDeltaPct}%，继续保持这股狠劲！`,
+    };
+  }
+  if (wowDeltaPct !== null && wowDeltaPct >= 0) {
+    return {
+      gradient: 'from-emerald-500 via-teal-600 to-emerald-700',
+      emoji: '✨',
+      headline: '稳步上升，自律复利中',
+      subline: `比上周稳涨 ${wowDeltaPct}%，每一滴汗都算数`,
+    };
+  }
+  if (wowDeltaPct !== null && wowDeltaPct >= -25) {
+    return {
+      gradient: 'from-sky-500 via-indigo-500 to-indigo-600',
+      emoji: '🌱',
+      headline: '状态小幅回落很正常',
+      subline: `比上周略降 ${Math.abs(wowDeltaPct)}%，劳逸结合才能走得更远，明天轻松反超！`,
+    };
+  }
+  if (wowDeltaPct !== null && wowDeltaPct < -25) {
+    return {
+      gradient: 'from-violet-500 via-purple-600 to-indigo-600',
+      emoji: '🫶',
+      headline: '放慢脚步也没关系',
+      subline: '能回来翻看趋势就已经很棒了，今天先动 10 分钟找回节奏！',
+    };
+  }
+  if (totalKcal > 0 || currentStreak > 0) {
+    return {
+      gradient: 'from-indigo-600 via-slate-800 to-slate-900',
+      emoji: '🚀',
+      headline: '势头不错，正在积累数据',
+      subline: '坚持记录满两周后，这里会自动对比你的周环比进步',
+    };
+  }
+  return {
+    gradient: 'from-slate-800 via-slate-800 to-indigo-950',
+    emoji: '✨',
+    headline: '新周期开启',
+    subline: '每一次记录都在给未来的自己存能量，慢慢来比较快',
+  };
+}
+
+function extractClickedPayload<T>(state: unknown): T | null {
+  const s = state as { activePayload?: Array<{ payload?: T }> } | null | undefined;
+  return s?.activePayload?.[0]?.payload ?? null;
+}
+
 export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
   const [range, setRange] = useState<TimeRange>('30d');
   const [strengthMetric, setStrengthMetric] = useState<'totalReps' | 'totalVolume'>('totalReps');
+
+  const [layout, setLayout] = useState<TrendCardConfig[]>(loadSavedLayout);
+  const [showCustomize, setShowCustomize] = useState(false);
+  const [draggingId, setDraggingId] = useState<TrendCardId | null>(null);
+  const rowRefs = useRef<Record<string, HTMLDivElement | null>>({});
+
+  const [showCardio, setShowCardio] = useState(true);
+  const [showStrength, setShowStrength] = useState(true);
+  const [weightChartMode, setWeightChartMode] = useState<'both' | 'weight' | 'kcal'>('both');
+
+  const [pinnedCalorie, setPinnedCalorie] = useState<CalorieTrendPoint | null>(null);
+  const [pinnedHeatmap, setPinnedHeatmap] = useState<HeatmapCell | null>(null);
+  const [pinnedStrength, setPinnedStrength] = useState<StrengthProgressPoint | null>(null);
+  const [pinnedCardio, setPinnedCardio] = useState<{ label: string; distanceKm: number; sessions: number } | null>(
+    null,
+  );
+  const [pinnedWeight, setPinnedWeight] = useState<{
+    date: string;
+    label: string;
+    weightKg?: number;
+    totalKcal: number;
+  } | null>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(LAYOUT_STORAGE_KEY, JSON.stringify(layout));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [layout]);
 
   const strengthNames = useMemo(() => getStrengthExerciseNames(workouts), [workouts]);
   const [selectedEx, setSelectedEx] = useState<string>('');
@@ -60,25 +196,595 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
 
   const weekKcalPct = Math.min(100, Math.round((heatmap.thisWeekKcal / Math.max(1, profile.weeklyKcalGoal)) * 100));
   const weekDaysPct = Math.min(100, Math.round((heatmap.thisWeekDays / Math.max(1, profile.weeklyDaysGoal)) * 100));
+  const motivation = getTrendMotivation(calorieTrend.wowDeltaPct, heatmap.currentStreak, calorieTrend.totalKcal);
+
+  const weightPointsOnly = weightSeries.filter((p) => typeof p.weightKg === 'number');
+  const weightDelta =
+    weightPointsOnly.length >= 2
+      ? Number(
+          ((weightPointsOnly[weightPointsOnly.length - 1].weightKg ?? 0) - (weightPointsOnly[0].weightKg ?? 0)).toFixed(
+            1,
+          ),
+        )
+      : null;
+
+  const handleDragMove = (clientY: number) => {
+    if (!draggingId) return;
+    const fromIdx = layout.findIndex((c) => c.id === draggingId);
+    if (fromIdx === -1) return;
+
+    for (let i = 0; i < layout.length; i++) {
+      if (i === fromIdx) continue;
+      const el = rowRefs.current[layout[i].id];
+      if (!el) continue;
+      const rect = el.getBoundingClientRect();
+      const midY = rect.top + rect.height / 2;
+      if ((i < fromIdx && clientY < midY) || (i > fromIdx && clientY > midY)) {
+        const next = [...layout];
+        const [item] = next.splice(fromIdx, 1);
+        next.splice(i, 0, item);
+        setLayout(next);
+        break;
+      }
+    }
+  };
+
+  const toggleCardVisible = (id: TrendCardId) => {
+    setLayout((prev) => prev.map((c) => (c.id === id ? { ...c, visible: !c.visible } : c)));
+  };
+
+  const renderCard = (id: TrendCardId): ReactNode => {
+    switch (id) {
+      case 'calories':
+        return (
+          <section
+            key={id}
+            className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+                <Flame className="w-4 h-4 text-orange-500" />
+                每日热量消耗
+              </h2>
+              <div className="flex items-center gap-1.5 text-[11px]">
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showCardio && !showStrength) return;
+                    setShowCardio((v) => !v);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium transition-all ${
+                    showCardio ? 'bg-orange-100 text-orange-800' : 'bg-slate-100 text-slate-400'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-orange-500" />
+                  有氧
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (showStrength && !showCardio) return;
+                    setShowStrength((v) => !v);
+                  }}
+                  className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 font-medium transition-all ${
+                    showStrength ? 'bg-indigo-100 text-indigo-800' : 'bg-slate-100 text-slate-400'
+                  }`}
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-500" />
+                  力量
+                </button>
+              </div>
+            </div>
+
+            {pinnedCalorie && (
+              <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs tabular-nums">
+                <span className="flex items-center gap-1.5">
+                  <Pin className="w-3 h-3 text-amber-400" />
+                  {pinnedCalorie.dateKey} · 总计 <b>{pinnedCalorie.totalKcal}</b> kcal（有氧{' '}
+                  {pinnedCalorie.cardioKcal} / 力量 {pinnedCalorie.strengthKcal}）
+                </span>
+                <button type="button" onClick={() => setPinnedCalorie(null)} className="text-slate-400 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="h-48 w-full">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={calorieTrend.points}
+                  margin={{ top: 4, right: 4, left: -24, bottom: 0 }}
+                  onClick={(state) => {
+                    const pt = extractClickedPayload<CalorieTrendPoint>(state);
+                    if (pt) setPinnedCalorie(pt);
+                  }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                  <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                  <Tooltip
+                    contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }}
+                    formatter={(val, name) => [`${val} kcal`, name === 'cardioKcal' ? '有氧' : '力量']}
+                  />
+                  {showCardio && (
+                    <Bar
+                      dataKey="cardioKcal"
+                      stackId="a"
+                      fill="#fb923c"
+                      radius={showStrength ? [0, 0, 0, 0] : [4, 4, 0, 0]}
+                    />
+                  )}
+                  {showStrength && (
+                    <Bar dataKey="strengthKcal" stackId="a" fill="#6366f1" radius={[4, 4, 0, 0]} />
+                  )}
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+            <p className="text-[10px] text-slate-400 text-right">点击柱子可固定查看当天数据</p>
+          </section>
+        );
+
+      case 'weight':
+        return (
+          <section
+            key={id}
+            className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-800">体重变化 × 训练消耗</h2>
+              <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px]">
+                {(
+                  [
+                    ['both', '对比'],
+                    ['weight', '只看体重'],
+                    ['kcal', '只看消耗'],
+                  ] as const
+                ).map(([m, label]) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setWeightChartMode(m)}
+                    className={`px-2 py-0.5 rounded-md font-medium transition-all ${
+                      weightChartMode === m ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {weightDelta !== null && weightChartMode !== 'kcal' && (
+              <p className="rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600 tabular-nums">
+                {weightDelta <= -0.2
+                  ? `🎉 周期轻了 ${Math.abs(weightDelta).toFixed(1)} kg，状态绝佳！`
+                  : weightDelta > 0.2
+                    ? `💪 略涨 ${weightDelta.toFixed(1)} kg 别焦虑，大概率是储水或长肌肉啦`
+                    : '⚖️ 体重稳如老狗，继续保持'}
+              </p>
+            )}
+
+            {pinnedWeight && (
+              <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs tabular-nums">
+                <span className="flex items-center gap-1.5">
+                  <Pin className="w-3 h-3 text-emerald-400" />
+                  {pinnedWeight.date}
+                  {typeof pinnedWeight.weightKg === 'number' && ` · 体重 ${pinnedWeight.weightKg} kg`}
+                  {` · 消耗 ${pinnedWeight.totalKcal} kcal`}
+                </span>
+                <button type="button" onClick={() => setPinnedWeight(null)} className="text-slate-400 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {weightSeries.length > 0 ? (
+              <div className="h-48 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <ComposedChart
+                    data={weightSeries}
+                    margin={{ top: 6, right: weightChartMode === 'both' ? -16 : 6, left: -24, bottom: 0 }}
+                    onClick={(state) => {
+                      const pt = extractClickedPayload<{
+                        date: string;
+                        label: string;
+                        weightKg?: number;
+                        totalKcal: number;
+                      }>(state);
+                      if (pt) setPinnedWeight(pt);
+                    }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                    {weightChartMode !== 'weight' && (
+                      <YAxis yAxisId="kcal" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                    )}
+                    {weightChartMode !== 'kcal' && (
+                      <YAxis
+                        yAxisId="wt"
+                        orientation={weightChartMode === 'both' ? 'right' : 'left'}
+                        domain={['dataMin - 1', 'dataMax + 1']}
+                        tick={{ fontSize: 10, fill: '#10b981' }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                    )}
+                    <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
+                    {weightChartMode !== 'weight' && (
+                      <Bar
+                        yAxisId="kcal"
+                        dataKey="totalKcal"
+                        fill={weightChartMode === 'kcal' ? '#fb923c' : '#cbd5e1'}
+                        radius={[4, 4, 0, 0]}
+                        name="消耗 (kcal)"
+                      />
+                    )}
+                    {weightChartMode !== 'kcal' && (
+                      <Line
+                        yAxisId="wt"
+                        type="monotone"
+                        dataKey="weightKg"
+                        stroke="#10b981"
+                        strokeWidth={2.5}
+                        connectNulls
+                        dot={{ r: 3.5, fill: '#10b981' }}
+                        activeDot={{ r: 5 }}
+                        name="体重 (kg)"
+                      />
+                    )}
+                  </ComposedChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <p className="py-6 text-center text-xs text-slate-400">记录体重或同步华为数据后即可查看</p>
+            )}
+            <p className="text-[10px] text-slate-400 text-right">点击任意数据点可一直固定在上方</p>
+          </section>
+        );
+
+      case 'heatmap':
+        return (
+          <section
+            key={id}
+            className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-800">近 12 周打卡热力图</h2>
+              <span className="text-xs text-emerald-600 font-semibold tabular-nums">
+                本周 {heatmap.thisWeekDays}/{profile.weeklyDaysGoal} 天
+              </span>
+            </div>
+
+            {pinnedHeatmap && (
+              <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs tabular-nums">
+                <span className="flex items-center gap-1.5">
+                  <Pin className="w-3 h-3 text-emerald-400" />
+                  {pinnedHeatmap.date} · 消耗 <b>{pinnedHeatmap.kcal}</b> kcal
+                </span>
+                <button type="button" onClick={() => setPinnedHeatmap(null)} className="text-slate-400 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
+              {heatmap.cells.map((cell) => {
+                const bg =
+                  cell.level === 0
+                    ? 'bg-slate-100'
+                    : cell.level === 1
+                      ? 'bg-emerald-200'
+                      : cell.level === 2
+                        ? 'bg-emerald-300'
+                        : cell.level === 3
+                          ? 'bg-emerald-500'
+                          : 'bg-emerald-700';
+                const isPinned = pinnedHeatmap?.date === cell.date;
+                return (
+                  <button
+                    key={cell.date}
+                    type="button"
+                    onClick={() => setPinnedHeatmap(cell)}
+                    title={`${cell.date}: ${cell.kcal} kcal`}
+                    className={`w-3.5 h-3.5 rounded-[4px] ${bg} ${isPinned ? 'ring-2 ring-slate-900' : ''}`}
+                  />
+                );
+              })}
+            </div>
+
+            <div className="grid grid-cols-2 gap-3 pt-1">
+              <div>
+                <div className="flex justify-between text-[11px] text-slate-500 mb-1 tabular-nums">
+                  <span>本周热量目标</span>
+                  <span>
+                    {heatmap.thisWeekKcal}/{profile.weeklyKcalGoal}
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                  <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${weekKcalPct}%` }} />
+                </div>
+              </div>
+              <div>
+                <div className="flex justify-between text-[11px] text-slate-500 mb-1 tabular-nums">
+                  <span>本周天数目标</span>
+                  <span>
+                    {heatmap.thisWeekDays}/{profile.weeklyDaysGoal} 天
+                  </span>
+                </div>
+                <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
+                  <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${weekDaysPct}%` }} />
+                </div>
+              </div>
+            </div>
+          </section>
+        );
+
+      case 'strength':
+        return (
+          <section
+            key={id}
+            className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3"
+          >
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+                <Award className="w-4 h-4 text-indigo-600" />
+                力量动作进步曲线
+              </h2>
+              {strengthNames.length > 0 && (
+                <select
+                  value={selectedEx}
+                  onChange={(e) => {
+                    setSelectedEx(e.target.value);
+                    setPinnedStrength(null);
+                  }}
+                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700"
+                >
+                  {strengthNames.map((name) => (
+                    <option key={name} value={name}>
+                      {name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </div>
+
+            {strengthProg && strengthProg.points.length > 0 ? (
+              <>
+                <div className="flex items-center justify-between">
+                  <div className="flex gap-2 text-[11px] tabular-nums">
+                    <span className="rounded-lg bg-indigo-50 text-indigo-700 px-2 py-0.5 font-medium">
+                      最高次数 {strengthProg.prReps} 个
+                    </span>
+                    {strengthProg.prWeight > 0 && (
+                      <span className="rounded-lg bg-amber-50 text-amber-700 px-2 py-0.5 font-medium">
+                        最大负重 {strengthProg.prWeight} kg
+                      </span>
+                    )}
+                  </div>
+                  {strengthProg.prVolume > 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStrengthMetric((m) => (m === 'totalReps' ? 'totalVolume' : 'totalReps'))
+                      }
+                      className="text-[11px] text-indigo-600 font-medium"
+                    >
+                      切换：{strengthMetric === 'totalReps' ? '总次数' : '总容量(kg)'}
+                    </button>
+                  )}
+                </div>
+
+                {pinnedStrength && (
+                  <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs tabular-nums">
+                    <span className="flex items-center gap-1.5">
+                      <Pin className="w-3 h-3 text-indigo-400" />
+                      {pinnedStrength.date} · {pinnedStrength.totalReps}个
+                      {pinnedStrength.maxWeightKg > 0 && ` · ${pinnedStrength.maxWeightKg}kg`}
+                      {` · ${pinnedStrength.estimatedKcal}kcal`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPinnedStrength(null)}
+                      className="text-slate-400 hover:text-white"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                <div className="h-44 w-full">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <LineChart
+                      data={strengthProg.points}
+                      margin={{ top: 6, right: 8, left: -24, bottom: 0 }}
+                      onClick={(state) => {
+                        const pt = extractClickedPayload<StrengthProgressPoint>(state);
+                        if (pt) setPinnedStrength(pt);
+                      }}
+                    >
+                      <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                      <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                      <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                      <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
+                      <Line
+                        type="monotone"
+                        dataKey={strengthMetric}
+                        stroke="#6366f1"
+                        strokeWidth={2.5}
+                        dot={{ r: 3.5, fill: '#6366f1' }}
+                        activeDot={{ r: 5 }}
+                        name={strengthMetric === 'totalReps' ? '总次数' : '容量(kg)'}
+                      />
+                    </LineChart>
+                  </ResponsiveContainer>
+                </div>
+              </>
+            ) : (
+              <p className="py-6 text-center text-xs text-slate-400">暂无力量训练记录</p>
+            )}
+          </section>
+        );
+
+      case 'cardio':
+        return (
+          <section
+            key={id}
+            className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3"
+          >
+            <div className="flex items-center justify-between">
+              <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+                <Footprints className="w-4 h-4 text-orange-500" />
+                有氧里程周累计
+              </h2>
+              <span className="text-xs font-semibold text-orange-600 tabular-nums">
+                共 {cardioMileage.totalKm} km
+              </span>
+            </div>
+
+            {pinnedCardio && (
+              <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs tabular-nums">
+                <span className="flex items-center gap-1.5">
+                  <Pin className="w-3 h-3 text-orange-400" />
+                  {pinnedCardio.label} · 跑量 <b>{pinnedCardio.distanceKm}</b> km（{pinnedCardio.sessions} 次）
+                </span>
+                <button type="button" onClick={() => setPinnedCardio(null)} className="text-slate-400 hover:text-white">
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+            )}
+
+            {cardioMileage.points.length > 0 ? (
+              <div className="h-40 w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <BarChart
+                    data={cardioMileage.points}
+                    margin={{ top: 4, right: 4, left: -24, bottom: 0 }}
+                    onClick={(state) => {
+                      const pt = extractClickedPayload<{ label: string; distanceKm: number; sessions: number }>(state);
+                      if (pt) setPinnedCardio(pt);
+                    }}
+                  >
+                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
+                    <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                    <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
+                    <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
+                    <Bar dataKey="distanceKm" fill="#fb923c" radius={[6, 6, 0, 0]} name="里程 (km)" />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            ) : (
+              <p className="py-6 text-center text-xs text-slate-400">暂无带公里数的有氧记录</p>
+            )}
+          </section>
+        );
+    }
+  };
 
   return (
     <div className="space-y-4">
-      {/* Range Selector */}
-      <div className="flex items-center justify-between">
+      {/* Range Selector + Customize Button */}
+      <div className="flex items-center justify-between gap-2">
         <h1 className="text-lg font-bold text-slate-900">变化与趋势</h1>
-        <div className="inline-flex rounded-xl bg-slate-200/70 p-0.5">
-          {RANGES.map((r) => (
+        <div className="flex items-center gap-1.5">
+          <div className="inline-flex rounded-xl bg-slate-200/70 p-0.5">
+            {RANGES.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                onClick={() => setRange(r.id)}
+                className={`px-2 py-1 rounded-lg text-xs font-semibold transition-all ${
+                  range === r.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+          <button
+            type="button"
+            onClick={() => setShowCustomize((v) => !v)}
+            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold border transition-colors ${
+              showCustomize
+                ? 'bg-slate-900 text-white border-slate-900'
+                : 'bg-white text-slate-700 border-slate-200'
+            }`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+            <span>自定义</span>
+          </button>
+        </div>
+      </div>
+
+      {/* Card Layout Customizer Drawer */}
+      {showCustomize && (
+        <div className="rounded-3xl bg-white border border-slate-200 p-3.5 shadow-xs space-y-2">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold text-slate-700">按住右侧手柄拖拽排序 · 点击眼睛显隐</span>
             <button
-              key={r.id}
               type="button"
-              onClick={() => setRange(r.id)}
-              className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
-                range === r.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-              }`}
+              onClick={() => setLayout(DEFAULT_LAYOUT)}
+              className="text-[11px] text-indigo-600 font-medium"
             >
-              {r.label}
+              恢复默认
             </button>
-          ))}
+          </div>
+          <div className="space-y-1.5 select-none">
+            {layout.map((c) => {
+              const isDragging = draggingId === c.id;
+              return (
+                <div
+                  key={c.id}
+                  ref={(el) => {
+                    rowRefs.current[c.id] = el;
+                  }}
+                  className={`flex items-center justify-between rounded-xl px-3 py-2 text-xs transition-all ${
+                    isDragging
+                      ? 'bg-indigo-50 ring-2 ring-indigo-400 shadow-sm scale-[1.01]'
+                      : 'bg-slate-50'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    onClick={() => toggleCardVisible(c.id)}
+                    className="flex items-center gap-2 font-medium text-slate-800"
+                  >
+                    {c.visible ? (
+                      <Eye className="w-3.5 h-3.5 text-emerald-600" />
+                    ) : (
+                      <EyeOff className="w-3.5 h-3.5 text-slate-400" />
+                    )}
+                    <span className={c.visible ? '' : 'text-slate-400 line-through'}>
+                      {CARD_LABELS[c.id]}
+                    </span>
+                  </button>
+                  <div
+                    onPointerDown={(e) => {
+                      e.currentTarget.setPointerCapture(e.pointerId);
+                      setDraggingId(c.id);
+                    }}
+                    onPointerMove={(e) => handleDragMove(e.clientY)}
+                    onPointerUp={() => setDraggingId(null)}
+                    onPointerCancel={() => setDraggingId(null)}
+                    className="touch-none cursor-grab active:cursor-grabbing p-1.5 -mr-1 text-slate-400 hover:text-slate-700"
+                    aria-label="拖拽排序"
+                  >
+                    <GripVertical className="w-4 h-4" />
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Motivation Banner */}
+      <div
+        className={`rounded-3xl bg-gradient-to-r ${motivation.gradient} text-white p-4 shadow-sm flex items-center gap-3`}
+      >
+        <span className="text-3xl select-none shrink-0">{motivation.emoji}</span>
+        <div className="min-w-0">
+          <p className="text-sm font-bold leading-snug">{motivation.headline}</p>
+          <p className="text-xs text-white/85 mt-0.5 leading-snug">{motivation.subline}</p>
         </div>
       </div>
 
@@ -89,7 +795,9 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
           <p className="mt-1 text-2xl font-bold text-slate-900 tabular-nums">
             {calorieTrend.totalKcal} <span className="text-xs font-normal text-slate-400">kcal</span>
           </p>
-          <p className="mt-1 text-[11px] text-slate-500 tabular-nums">日均 {calorieTrend.avgDailyKcal} kcal</p>
+          <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+            日均 {calorieTrend.avgDailyKcal} kcal · ≈ {(calorieTrend.totalKcal / 260).toFixed(1)}杯🧋
+          </p>
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs">
@@ -98,7 +806,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
             {calorieTrend.wowDeltaPct !== null ? (
               <span
                 className={`inline-flex items-center gap-0.5 text-xl font-bold tabular-nums ${
-                  calorieTrend.wowDeltaPct >= 0 ? 'text-emerald-600' : 'text-rose-500'
+                  calorieTrend.wowDeltaPct >= 0 ? 'text-emerald-600' : 'text-amber-600'
                 }`}
               >
                 {calorieTrend.wowDeltaPct >= 0 ? (
@@ -111,245 +819,18 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
             ) : (
               <span className="text-xl font-bold text-slate-400">--</span>
             )}
+            {calorieTrend.wowDeltaPct !== null && (
+              <span className="text-[10px] font-medium text-slate-400">
+                {calorieTrend.wowDeltaPct >= 0 ? '势头正猛 🔥' : '蓄力回弹 🌱'}
+              </span>
+            )}
           </div>
           <p className="mt-1 text-[11px] text-slate-500 tabular-nums">连续打卡 {heatmap.currentStreak} 天</p>
         </div>
       </div>
 
-      {/* 1. Stacked Cardio vs Strength Calories */}
-      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-            <Flame className="w-4 h-4 text-orange-500" />
-            每日热量消耗（有氧 vs 力量）
-          </h2>
-          <div className="flex items-center gap-2 text-[11px] text-slate-500">
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-xs bg-orange-400" />
-              有氧
-            </span>
-            <span className="flex items-center gap-1">
-              <span className="w-2 h-2 rounded-xs bg-indigo-500" />
-              力量
-            </span>
-          </div>
-        </div>
-        <div className="h-48 w-full">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={calorieTrend.points} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-              <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-              <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-              <Tooltip
-                contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }}
-                formatter={(val, name) => [
-                  `${val} kcal`,
-                  name === 'cardioKcal' ? '有氧' : '力量',
-                ]}
-              />
-              <Bar dataKey="cardioKcal" stackId="a" fill="#fb923c" radius={[0, 0, 0, 0]} />
-              <Bar dataKey="strengthKcal" stackId="a" fill="#6366f1" radius={[4, 4, 0, 0]} />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-      </section>
-
-      {/* 2. Consistency Heatmap & Weekly Goals */}
-      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-800">近 12 周打卡热力图</h2>
-          <span className="text-xs text-emerald-600 font-semibold tabular-nums">
-            本周 {heatmap.thisWeekDays}/{profile.weeklyDaysGoal} 天
-          </span>
-        </div>
-
-        <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
-          {heatmap.cells.map((cell) => {
-            const bg =
-              cell.level === 0
-                ? 'bg-slate-100'
-                : cell.level === 1
-                  ? 'bg-emerald-200'
-                  : cell.level === 2
-                    ? 'bg-emerald-300'
-                    : cell.level === 3
-                      ? 'bg-emerald-500'
-                      : 'bg-emerald-700';
-            return (
-              <div
-                key={cell.date}
-                title={`${cell.date}: ${cell.kcal} kcal`}
-                className={`w-3.5 h-3.5 rounded-[4px] ${bg}`}
-              />
-            );
-          })}
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 pt-1">
-          <div>
-            <div className="flex justify-between text-[11px] text-slate-500 mb-1 tabular-nums">
-              <span>本周热量目标</span>
-              <span>
-                {heatmap.thisWeekKcal}/{profile.weeklyKcalGoal}
-              </span>
-            </div>
-            <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
-              <div className="h-full bg-indigo-500 rounded-full" style={{ width: `${weekKcalPct}%` }} />
-            </div>
-          </div>
-          <div>
-            <div className="flex justify-between text-[11px] text-slate-500 mb-1 tabular-nums">
-              <span>本周天数目标</span>
-              <span>
-                {heatmap.thisWeekDays}/{profile.weeklyDaysGoal} 天
-              </span>
-            </div>
-            <div className="h-1.5 rounded-full bg-slate-100 overflow-hidden">
-              <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${weekDaysPct}%` }} />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* 3. Strength Progress Curve */}
-      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-            <Award className="w-4 h-4 text-indigo-600" />
-            力量动作进步曲线
-          </h2>
-          {strengthNames.length > 0 && (
-            <select
-              value={selectedEx}
-              onChange={(e) => setSelectedEx(e.target.value)}
-              className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700"
-            >
-              {strengthNames.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-            </select>
-          )}
-        </div>
-
-        {strengthProg && strengthProg.points.length > 0 ? (
-          <>
-            <div className="flex items-center justify-between">
-              <div className="flex gap-2 text-[11px] tabular-nums">
-                <span className="rounded-lg bg-indigo-50 text-indigo-700 px-2 py-0.5 font-medium">
-                  最高次数 {strengthProg.prReps} 个
-                </span>
-                {strengthProg.prWeight > 0 && (
-                  <span className="rounded-lg bg-amber-50 text-amber-700 px-2 py-0.5 font-medium">
-                    最大负重 {strengthProg.prWeight} kg
-                  </span>
-                )}
-              </div>
-              {strengthProg.prVolume > 0 && (
-                <button
-                  type="button"
-                  onClick={() =>
-                    setStrengthMetric((m) => (m === 'totalReps' ? 'totalVolume' : 'totalReps'))
-                  }
-                  className="text-[11px] text-indigo-600 font-medium"
-                >
-                  切换：{strengthMetric === 'totalReps' ? '总次数' : '总容量(kg)'}
-                </button>
-              )}
-            </div>
-            <div className="h-44 w-full">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={strengthProg.points} margin={{ top: 6, right: 8, left: -24, bottom: 0 }}>
-                  <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                  <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                  <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                  <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
-                  <Line
-                    type="monotone"
-                    dataKey={strengthMetric}
-                    stroke="#6366f1"
-                    strokeWidth={2.5}
-                    dot={{ r: 3.5, fill: '#6366f1' }}
-                    name={strengthMetric === 'totalReps' ? '总次数' : '容量(kg)'}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
-          </>
-        ) : (
-          <p className="py-6 text-center text-xs text-slate-400">暂无力量训练记录</p>
-        )}
-      </section>
-
-      {/* 4. Cardio Mileage */}
-      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-            <Footprints className="w-4 h-4 text-orange-500" />
-            有氧里程周累计
-          </h2>
-          <span className="text-xs font-semibold text-orange-600 tabular-nums">
-            共 {cardioMileage.totalKm} km
-          </span>
-        </div>
-        {cardioMileage.points.length > 0 ? (
-          <div className="h-40 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={cardioMileage.points} margin={{ top: 4, right: 4, left: -24, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
-                <Bar dataKey="distanceKm" fill="#fb923c" radius={[6, 6, 0, 0]} name="里程 (km)" />
-              </BarChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <p className="py-6 text-center text-xs text-slate-400">暂无带公里数的有氧记录</p>
-        )}
-      </section>
-
-      {/* 5. Weight vs Calorie Dual-Axis */}
-      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-800">体重变化 × 训练消耗对比</h2>
-          <span className="text-[11px] text-emerald-600 font-medium">绿线体重 · 灰柱消耗</span>
-        </div>
-        {weightSeries.length > 0 ? (
-          <div className="h-48 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <ComposedChart data={weightSeries} margin={{ top: 6, right: -16, left: -24, bottom: 0 }}>
-                <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
-                <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                <YAxis yAxisId="kcal" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                <YAxis
-                  yAxisId="wt"
-                  orientation="right"
-                  domain={['dataMin - 1', 'dataMax + 1']}
-                  tick={{ fontSize: 10, fill: '#10b981' }}
-                  tickLine={false}
-                  axisLine={false}
-                />
-                <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
-                <Bar yAxisId="kcal" dataKey="totalKcal" fill="#e2e8f0" radius={[4, 4, 0, 0]} name="消耗 (kcal)" />
-                <Line
-                  yAxisId="wt"
-                  type="monotone"
-                  dataKey="weightKg"
-                  stroke="#10b981"
-                  strokeWidth={2.5}
-                  connectNulls
-                  dot={{ r: 3, fill: '#10b981' }}
-                  name="体重 (kg)"
-                />
-              </ComposedChart>
-            </ResponsiveContainer>
-          </div>
-        ) : (
-          <p className="py-6 text-center text-xs text-slate-400">记录体重或同步华为数据后即可查看对比</p>
-        )}
-      </section>
+      {/* Customizable Cards */}
+      {layout.filter((c) => c.visible).map((c) => renderCard(c.id))}
     </div>
   );
 }

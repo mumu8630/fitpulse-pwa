@@ -35,6 +35,7 @@ export const DEFAULT_PROFILE: UserProfile = {
   heightCm: 175,
   age: 28,
   sex: 'male',
+  dailyKcalGoal: 350,
   weeklyKcalGoal: 2200,
   weeklyDaysGoal: 4,
   aiConfig: {
@@ -47,44 +48,88 @@ export const DEFAULT_PROFILE: UserProfile = {
 
 export const DEFAULT_SPLIT_PLAN: WorkoutPlan = {
   id: 'default_split',
-  name: '居家哑铃三分化示例（可随时替换导入）',
+  name: '我的三分化计划',
   days: [
     {
       id: 'day_1',
-      name: '分化 A · 胸与三头',
+      name: 'Day1 胸+三头',
       exercises: [
-        { id: 'p1', exerciseId: 'dumbbell_bench', name: '哑铃卧推', muscleGroup: '胸', targetSets: 4, targetReps: 12, useDumbbell: 'pair' },
-        { id: 'p2', exerciseId: 'incline_press', name: '上斜卧推', muscleGroup: '胸', targetSets: 3, targetReps: 12, useDumbbell: 'pair' },
-        { id: 'p3', exerciseId: 'push_up', name: '俯卧撑', muscleGroup: '胸', targetSets: 3, targetReps: 15 },
-        { id: 'p4', exerciseId: 'tricep_extension_db', name: '哑铃颈后臂屈伸', muscleGroup: '手臂', targetSets: 3, targetReps: 12, useDumbbell: 'single' },
+        { id: 'p1', exerciseId: 'reverse_fly', name: '反握飞鸟', muscleGroup: '胸', targetSets: 5, targetReps: 15, useDumbbell: 'pair' },
+        { id: 'p2', exerciseId: 'close_shoulder_press', name: '窄距推肩', muscleGroup: '肩', targetSets: 4, targetReps: 15, useDumbbell: 'pair' },
+        { id: 'p3', exerciseId: 'bent_over_upright_row', name: '俯身提拉', muscleGroup: '肩', targetSets: 4, targetReps: 15, useDumbbell: 'pair' },
+        { id: 'p4', exerciseId: 'sicilian_crunch', name: '西西里卷腹', muscleGroup: '核心', targetSets: 4, targetReps: 15 },
+        { id: 'p5', exerciseId: 'bicycle_crunch', name: '仰卧蹬车', muscleGroup: '核心', targetSets: 4, targetReps: 20 },
+        { id: 'p6', exerciseId: 'plank_side_knee', name: '俯身侧提膝', muscleGroup: '核心', targetSets: 4, targetReps: 20 },
       ],
     },
     {
       id: 'day_2',
-      name: '分化 B · 背与二头',
+      name: 'Day2 背+二头',
       exercises: [
-        { id: 'p5', exerciseId: 'barbell_row', name: '哑铃划船', muscleGroup: '背', targetSets: 4, targetReps: 12, useDumbbell: 'pair' },
-        { id: 'p6', exerciseId: 'pull_up', name: '引体向上', muscleGroup: '背', targetSets: 4, targetReps: 8 },
-        { id: 'p7', exerciseId: 'bicep_curl', name: '哑铃弯举', muscleGroup: '手臂', targetSets: 4, targetReps: 12, useDumbbell: 'pair' },
+        { id: 'p7', exerciseId: 'dumbbell_row', name: '单臂划船', muscleGroup: '背', targetSets: 8, targetReps: 15, useDumbbell: 'single' },
+        { id: 'p8', exerciseId: 'overhand_curl', name: '正手弯举', muscleGroup: '手臂', targetSets: 5, targetReps: 15, useDumbbell: 'pair' },
       ],
     },
     {
       id: 'day_3',
-      name: '分化 C · 腿与肩',
+      name: 'Day3 腿+肩',
       exercises: [
-        { id: 'p8', exerciseId: 'goblet_squat', name: '高脚杯深蹲', muscleGroup: '腿', targetSets: 4, targetReps: 12, useDumbbell: 'single' },
-        { id: 'p9', exerciseId: 'dumbbell_lunge', name: '哑铃箭步蹲', muscleGroup: '腿', targetSets: 3, targetReps: 10, useDumbbell: 'pair' },
-        { id: 'p10', exerciseId: 'shoulder_press', name: '哑铃推举', muscleGroup: '肩', targetSets: 4, targetReps: 12, useDumbbell: 'pair' },
-        { id: 'p11', exerciseId: 'lateral_raise', name: '侧平举', muscleGroup: '肩', targetSets: 4, targetReps: 15, useDumbbell: 'pair' },
+        { id: 'p9', exerciseId: 'flat_chest_press', name: '平板推胸', muscleGroup: '胸', targetSets: 8, targetReps: 15, useDumbbell: 'pair' },
+        { id: 'p10', exerciseId: 'bench_dip', name: '板凳臂屈伸', muscleGroup: '手臂', targetSets: 5, targetReps: 15 },
       ],
     },
   ],
+  schedule: {
+    startDate: todayDateStr(),
+    trainDays: 3,
+    restDays: 1,
+  },
   updatedAt: Date.now(),
 };
 
+function normalizeSchedule(s?: WorkoutPlan['schedule']): { startDate: string; trainDays: number; restDays: number } {
+  if (!s) return { startDate: todayDateStr(), trainDays: 3, restDays: 1 };
+  if (typeof s.trainDays === 'number' && typeof s.restDays === 'number') {
+    return {
+      startDate: s.startDate || todayDateStr(),
+      trainDays: Math.max(1, Math.min(7, s.trainDays)),
+      restDays: Math.max(0, Math.min(4, s.restDays)),
+    };
+  }
+  const map: Record<string, { trainDays: number; restDays: number }> = {
+    '3on1off': { trainDays: 3, restDays: 1 },
+    '3on0off': { trainDays: 3, restDays: 0 },
+    '3on2off': { trainDays: 3, restDays: 2 },
+    '2on1off': { trainDays: 2, restDays: 1 },
+  };
+  const mapped = (s.rule && map[s.rule]) || { trainDays: 3, restDays: 1 };
+  return {
+    startDate: s.startDate || todayDateStr(),
+    ...mapped,
+  };
+}
+
 export async function getOrInitPlan(): Promise<WorkoutPlan> {
   const existing = await db.plans.get('default_split');
-  if (existing && Array.isArray(existing.days) && existing.days.length > 0) {
+  if (
+    existing &&
+    Array.isArray(existing.days) &&
+    existing.days.length > 0 &&
+    existing.name !== '居家哑铃三分化示例（可随时替换导入）'
+  ) {
+    const normalized = normalizeSchedule(existing.schedule);
+    if (
+      !existing.schedule ||
+      typeof existing.schedule.trainDays !== 'number' ||
+      typeof existing.schedule.restDays !== 'number'
+    ) {
+      const upgraded: WorkoutPlan = {
+        ...existing,
+        schedule: normalized,
+      };
+      await db.plans.put(upgraded);
+      return upgraded;
+    }
     return existing;
   }
   await db.plans.put(DEFAULT_SPLIT_PLAN);

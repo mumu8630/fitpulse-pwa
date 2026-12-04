@@ -145,6 +145,16 @@ export function SettingsPage({ profile, onUpdateProfile, onBatchImport, onRefres
             </select>
           </label>
           <label className="flex flex-col gap-1">
+            <span className="text-slate-500">每日目标活动热量 (kcal)</span>
+            <input
+              type="number"
+              step="10"
+              value={form.dailyKcalGoal}
+              onChange={(e) => setForm({ ...form, dailyKcalGoal: Number(e.target.value) || 350 })}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
             <span className="text-slate-500">每周热量目标 (kcal)</span>
             <input
               type="number"
