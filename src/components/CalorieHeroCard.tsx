@@ -1,7 +1,8 @@
-import { Check, Dumbbell, Scale } from 'lucide-react';
+import { Calendar, Check, Dumbbell, RotateCcw, Scale } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { UserProfile, WeightLog, WorkoutLog } from '../db/types';
 import { CelebrationBurst } from './CelebrationBurst';
+import { DatePickerModal } from './DatePickerModal';
 
 interface CalorieHeroCardProps {
   date: string;
@@ -153,6 +154,7 @@ export function CalorieHeroCard({
   onSaveWeight,
   onUpdateDumbbell,
 }: CalorieHeroCardProps) {
+  const [showDatePicker, setShowDatePicker] = useState(false);
   const [showWeightBox, setShowWeightBox] = useState(false);
   const [showDumbbellBox, setShowDumbbellBox] = useState(false);
   const [weightInput, setWeightInput] = useState(String(todayWeight?.weightKg ?? profile.weightKg));
@@ -303,12 +305,32 @@ export function CalorieHeroCard({
           </span>
         </div>
 
-        <input
-          type="date"
-          value={date}
-          onChange={(e) => onDateChange(e.target.value || today)}
-          className="rounded-xl bg-white/15 px-2.5 py-1 text-xs text-white border border-white/20 focus:outline-none"
-        />
+        <div className="flex items-center gap-1.5">
+          {date !== today && (
+            <button
+              type="button"
+              onClick={() => onDateChange(today)}
+              className="inline-flex items-center gap-1 rounded-full bg-amber-300 text-slate-950 px-2.5 py-1 text-[11px] font-bold shadow-xs active:scale-95 transition-transform"
+            >
+              <RotateCcw className="w-3 h-3" />
+              回今天
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowDatePicker(true)}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-white/15 hover:bg-white/25 px-2.5 py-1 text-xs font-medium text-white border border-white/20 tabular-nums active:scale-95 transition-transform"
+          >
+            <Calendar className="w-3.5 h-3.5 opacity-85" />
+            <span>
+              {date === today
+                ? `今天 ${date.slice(5).replace('-', '/')}`
+                : date.slice(0, 4) === today.slice(0, 4)
+                  ? date.slice(5).replace('-', '/')
+                  : date.replace(/-/g, '/')}
+            </span>
+          </button>
+        </div>
       </div>
 
       {/* Center Row: Unified Goal + Cardio/Strength Donut Ring + Food Burn */}
@@ -509,6 +531,13 @@ export function CalorieHeroCard({
         </div>
       )}
     </section>
+    <DatePickerModal
+      open={showDatePicker}
+      value={date}
+      today={today}
+      onSelect={onDateChange}
+      onClose={() => setShowDatePicker(false)}
+    />
     </>
   );
 }
