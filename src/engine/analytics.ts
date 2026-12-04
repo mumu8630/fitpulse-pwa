@@ -91,7 +91,13 @@ export interface HeatmapCell {
 export function buildConsistencyHeatmap(
   workouts: WorkoutLog[],
   days = 84,
-): { cells: HeatmapCell[]; currentStreak: number; thisWeekDays: number; thisWeekKcal: number } {
+): {
+  cells: HeatmapCell[];
+  currentStreak: number;
+  thisWeekDays: number;
+  thisWeekKcal: number;
+  totalActiveDays: number;
+} {
   const today = todayDateStr();
   const byDate = new Map<string, number>();
   for (const w of workouts) {
@@ -125,14 +131,16 @@ export function buildConsistencyHeatmap(
   const monday = addDays(today, -dow);
   let thisWeekDays = 0;
   let thisWeekKcal = 0;
+  let totalActiveDays = 0;
   for (const [date, kcal] of byDate.entries()) {
+    if (kcal > 0) totalActiveDays++;
     if (date >= monday && date <= today && kcal > 0) {
       thisWeekDays++;
       thisWeekKcal += kcal;
     }
   }
 
-  return { cells, currentStreak, thisWeekDays, thisWeekKcal };
+  return { cells, currentStreak, thisWeekDays, thisWeekKcal, totalActiveDays };
 }
 
 export function getStrengthExerciseNames(workouts: WorkoutLog[]): string[] {

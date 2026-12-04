@@ -88,7 +88,7 @@ const RANGES: Array<{ id: TimeRange; label: string }> = [
   { id: 'all', label: '全部' },
 ];
 
-function getTrendMotivation(wowDeltaPct: number | null, currentStreak: number, totalKcal: number) {
+function getTrendMotivation(wowDeltaPct: number | null, thisWeekDays: number, totalKcal: number) {
   if (wowDeltaPct !== null && wowDeltaPct >= 15) {
     return {
       gradient: 'from-orange-500 via-rose-500 to-amber-500',
@@ -121,7 +121,7 @@ function getTrendMotivation(wowDeltaPct: number | null, currentStreak: number, t
       subline: '能回来翻看趋势就已经很棒了，今天先动 10 分钟找回节奏！',
     };
   }
-  if (totalKcal > 0 || currentStreak > 0) {
+  if (totalKcal > 0 || thisWeekDays > 0) {
     return {
       gradient: 'from-indigo-600 via-slate-800 to-slate-900',
       emoji: '🚀',
@@ -196,7 +196,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
 
   const weekKcalPct = Math.min(100, Math.round((heatmap.thisWeekKcal / Math.max(1, profile.weeklyKcalGoal)) * 100));
   const weekDaysPct = Math.min(100, Math.round((heatmap.thisWeekDays / Math.max(1, profile.weeklyDaysGoal)) * 100));
-  const motivation = getTrendMotivation(calorieTrend.wowDeltaPct, heatmap.currentStreak, calorieTrend.totalKcal);
+  const motivation = getTrendMotivation(calorieTrend.wowDeltaPct, heatmap.thisWeekDays, calorieTrend.totalKcal);
 
   const weightPointsOnly = weightSeries.filter((p) => typeof p.weightKg === 'number');
   const weightDelta =
@@ -801,31 +801,41 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs">
-          <p className="text-xs text-slate-400">本周环比 / 连续打卡</p>
+          <p className="text-xs text-slate-400">本周打卡 / 近7天环比</p>
           <div className="mt-1 flex items-baseline gap-2">
-            {calorieTrend.wowDeltaPct !== null ? (
+            <span className="text-2xl font-bold text-slate-900 tabular-nums">
+              {heatmap.thisWeekDays}
+              <span className="text-xs font-normal text-slate-400">/{profile.weeklyDaysGoal} 天</span>
+            </span>
+            {heatmap.thisWeekDays >= profile.weeklyDaysGoal && (
+              <span className="rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 text-[10px] font-semibold">
+                已达标 🎉
+              </span>
+            )}
+          </div>
+          {calorieTrend.wowDeltaPct !== null ? (
+            <p className="mt-1 text-[11px] text-slate-500 tabular-nums flex items-center gap-1.5 flex-wrap">
+              <span>近7天环比</span>
               <span
-                className={`inline-flex items-center gap-0.5 text-xl font-bold tabular-nums ${
+                className={`inline-flex items-center gap-0.5 font-semibold ${
                   calorieTrend.wowDeltaPct >= 0 ? 'text-emerald-600' : 'text-amber-600'
                 }`}
               >
                 {calorieTrend.wowDeltaPct >= 0 ? (
-                  <TrendingUp className="w-4 h-4" />
+                  <TrendingUp className="w-3 h-3" />
                 ) : (
-                  <TrendingDown className="w-4 h-4" />
+                  <TrendingDown className="w-3 h-3" />
                 )}
                 {calorieTrend.wowDeltaPct > 0 ? `+${calorieTrend.wowDeltaPct}%` : `${calorieTrend.wowDeltaPct}%`}
               </span>
-            ) : (
-              <span className="text-xl font-bold text-slate-400">--</span>
-            )}
-            {calorieTrend.wowDeltaPct !== null && (
-              <span className="text-[10px] font-medium text-slate-400">
-                {calorieTrend.wowDeltaPct >= 0 ? '势头正猛 🔥' : '蓄力回弹 🌱'}
-              </span>
-            )}
-          </div>
-          <p className="mt-1 text-[11px] text-slate-500 tabular-nums">连续打卡 {heatmap.currentStreak} 天</p>
+              <span className="text-slate-300">|</span>
+              <span>累计 {heatmap.totalActiveDays} 天</span>
+            </p>
+          ) : (
+            <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
+              累计打卡 {heatmap.totalActiveDays} 天 · 本周 {heatmap.thisWeekKcal} kcal
+            </p>
+          )}
         </div>
       </div>
 
