@@ -28,6 +28,7 @@ import {
   type CheckinState,
 } from '../engine/planParser';
 import { CelebrationBurst } from './CelebrationBurst';
+import { DatePickerModal } from './DatePickerModal';
 
 export interface CheckinMeta {
   existingId?: string;
@@ -91,6 +92,7 @@ export function SplitCheckinPanel({
     onEditingChange?.(val);
   };
   const [showSchedule, setShowSchedule] = useState(false);
+  const [showStartDatePicker, setShowStartDatePicker] = useState(false);
   const [showImporter, setShowImporter] = useState(false);
 
   // Celebration & Rest-day playful state
@@ -285,14 +287,14 @@ export function SplitCheckinPanel({
                     {label}
                   </button>
                 ))}
-                <input
-                  type="date"
-                  value={schedule.startDate}
-                  onChange={(e) => {
-                    if (e.target.value) void handleUpdateSchedule({ startDate: e.target.value });
-                  }}
-                  className="rounded-lg border border-slate-200 bg-white px-2 py-1 text-xs tabular-nums"
-                />
+                <button
+                  type="button"
+                  onClick={() => setShowStartDatePicker(true)}
+                  className="inline-flex items-center gap-1 rounded-lg border border-slate-200 bg-white hover:bg-slate-50 px-2 py-1 text-xs font-medium text-slate-700 tabular-nums"
+                >
+                  <Calendar className="w-3 h-3 text-indigo-600" />
+                  {schedule.startDate.slice(5).replace('-', '/')}
+                </button>
               </div>
             </div>
 
@@ -768,6 +770,14 @@ export function SplitCheckinPanel({
           </>
         )}
       </div>
+
+      <DatePickerModal
+        open={showStartDatePicker}
+        value={schedule.startDate}
+        today={today}
+        onSelect={(ymd) => void handleUpdateSchedule({ startDate: ymd })}
+        onClose={() => setShowStartDatePicker(false)}
+      />
     </div>
   );
 }
