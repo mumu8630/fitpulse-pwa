@@ -52,12 +52,38 @@ export interface AiConfig {
 export interface UserProfile {
   id: 'default';
   weightKg: number;
+  dumbbellWeightKg: number;
   heightCm: number;
   age: number;
   sex: 'male' | 'female';
   weeklyKcalGoal: number;
   weeklyDaysGoal: number;
   aiConfig: AiConfig;
+}
+
+export interface PlanExercise {
+  id: string;
+  exerciseId: string;
+  name: string;
+  muscleGroup: MuscleGroup;
+  targetSets: number;
+  targetReps: number;
+  useDumbbell?: 'pair' | 'single';
+  customWeightKg?: number;
+}
+
+export interface SplitDayPlan {
+  id: string;
+  name: string;
+  exercises: PlanExercise[];
+}
+
+export interface WorkoutPlan {
+  id: 'default_split';
+  name: string;
+  sourceUrl?: string;
+  days: SplitDayPlan[];
+  updatedAt: number;
 }
 
 export interface CustomExercise {

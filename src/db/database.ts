@@ -1,11 +1,12 @@
 import Dexie, { type Table } from 'dexie';
-import type { CustomExercise, UserProfile, WeightLog, WorkoutItem, WorkoutLog } from './types';
+import type { CustomExercise, UserProfile, WeightLog, WorkoutItem, WorkoutLog, WorkoutPlan } from './types';
 
 export class FitPulseDB extends Dexie {
   workouts!: Table<WorkoutLog, string>;
   weights!: Table<WeightLog, string>;
   profile!: Table<UserProfile, string>;
   customExercises!: Table<CustomExercise, string>;
+  plans!: Table<WorkoutPlan, string>;
 
   constructor() {
     super('fitpulse_db');
@@ -15,6 +16,13 @@ export class FitPulseDB extends Dexie {
       profile: 'id',
       customExercises: 'id, name',
     });
+    this.version(2).stores({
+      workouts: 'id, date, timestamp, source',
+      weights: 'date, updatedAt, source',
+      profile: 'id',
+      customExercises: 'id, name',
+      plans: 'id',
+    });
   }
 }
 
@@ -23,6 +31,7 @@ export const db = new FitPulseDB();
 export const DEFAULT_PROFILE: UserProfile = {
   id: 'default',
   weightKg: 70,
+  dumbbellWeightKg: 10,
   heightCm: 175,
   age: 28,
   sex: 'male',
@@ -35,6 +44,56 @@ export const DEFAULT_PROFILE: UserProfile = {
     model: 'deepseek-chat',
   },
 };
+
+export const DEFAULT_SPLIT_PLAN: WorkoutPlan = {
+  id: 'default_split',
+  name: '居家哑铃三分化示例（可随时替换导入）',
+  days: [
+    {
+      id: 'day_1',
+      name: '分化 A · 胸与三头',
+      exercises: [
+        { id: 'p1', exerciseId: 'dumbbell_bench', name: '哑铃卧推', muscleGroup: '胸', targetSets: 4, targetReps: 12, useDumbbell: 'pair' },
+        { id: 'p2', exerciseId: 'incline_press', name: '上斜卧推', muscleGroup: '胸', targetSets: 3, targetReps: 12, useDumbbell: 'pair' },
+        { id: 'p3', exerciseId: 'push_up', name: '俯卧撑', muscleGroup: '胸', targetSets: 3, targetReps: 15 },
+        { id: 'p4', exerciseId: 'tricep_extension_db', name: '哑铃颈后臂屈伸', muscleGroup: '手臂', targetSets: 3, targetReps: 12, useDumbbell: 'single' },
+      ],
+    },
+    {
+      id: 'day_2',
+      name: '分化 B · 背与二头',
+      exercises: [
+        { id: 'p5', exerciseId: 'barbell_row', name: '哑铃划船', muscleGroup: '背', targetSets: 4, targetReps: 12, useDumbbell: 'pair' },
+        { id: 'p6', exerciseId: 'pull_up', name: '引体向上', muscleGroup: '背', targetSets: 4, targetReps: 8 },
+        { id: 'p7', exerciseId: 'bicep_curl', name: '哑铃弯举', muscleGroup: '手臂', targetSets: 4, targetReps: 12, useDumbbell: 'pair' },
+      ],
+    },
+    {
+      id: 'day_3',
+      name: '分化 C · 腿与肩',
+      exercises: [
+        { id: 'p8', exerciseId: 'goblet_squat', name: '高脚杯深蹲', muscleGroup: '腿', targetSets: 4, targetReps: 12, useDumbbell: 'single' },
+        { id: 'p9', exerciseId: 'dumbbell_lunge', name: '哑铃箭步蹲', muscleGroup: '腿', targetSets: 3, targetReps: 10, useDumbbell: 'pair' },
+        { id: 'p10', exerciseId: 'shoulder_press', name: '哑铃推举', muscleGroup: '肩', targetSets: 4, targetReps: 12, useDumbbell: 'pair' },
+        { id: 'p11', exerciseId: 'lateral_raise', name: '侧平举', muscleGroup: '肩', targetSets: 4, targetReps: 15, useDumbbell: 'pair' },
+      ],
+    },
+  ],
+  updatedAt: Date.now(),
+};
+
+export async function getOrInitPlan(): Promise<WorkoutPlan> {
+  const existing = await db.plans.get('default_split');
+  if (existing && Array.isArray(existing.days) && existing.days.length > 0) {
+    return existing;
+  }
+  await db.plans.put(DEFAULT_SPLIT_PLAN);
+  return DEFAULT_SPLIT_PLAN;
+}
+
+export async function savePlan(plan: WorkoutPlan): Promise<void> {
+  await db.plans.put({ ...plan, id: 'default_split', updatedAt: Date.now() });
+}
 
 export function todayDateStr(): string {
   const d = new Date();

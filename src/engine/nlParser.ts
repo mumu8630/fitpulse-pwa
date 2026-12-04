@@ -130,6 +130,14 @@ export function parseWorkoutClause(
   }
 
   const { def } = matched;
+  let resolvedWeightKg = weightKg;
+  if (resolvedWeightKg === undefined && def.dumbbellMode && profile.dumbbellWeightKg > 0) {
+    resolvedWeightKg =
+      def.dumbbellMode === 'pair'
+        ? Number((profile.dumbbellWeightKg * 2).toFixed(1))
+        : profile.dumbbellWeightKg;
+  }
+
   const baseItem = {
     id: createId('item'),
     type: def.type,
@@ -139,7 +147,7 @@ export function parseWorkoutClause(
     sets,
     reps,
     totalReps,
-    weightKg,
+    weightKg: resolvedWeightKg,
     distanceKm,
     durationMin,
     explicitKcal,

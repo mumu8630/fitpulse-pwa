@@ -12,6 +12,7 @@ export interface ExerciseDef {
   loadFactor: number;
   isDurationBased?: boolean;
   cardioKcalPerKmPerKg?: number;
+  dumbbellMode?: 'pair' | 'single';
 }
 
 export const BUILTIN_EXERCISES: ExerciseDef[] = [
@@ -333,6 +334,7 @@ export const BUILTIN_EXERCISES: ExerciseDef[] = [
     secPerRep: 2.8,
     kcalPerRepPerKgBW: 0.0068,
     loadFactor: 0.72,
+    dumbbellMode: 'pair',
   },
   {
     id: 'incline_press',
@@ -344,6 +346,7 @@ export const BUILTIN_EXERCISES: ExerciseDef[] = [
     secPerRep: 2.8,
     kcalPerRepPerKgBW: 0.0068,
     loadFactor: 0.7,
+    dumbbellMode: 'pair',
   },
   {
     id: 'chest_fly',
@@ -355,11 +358,36 @@ export const BUILTIN_EXERCISES: ExerciseDef[] = [
     secPerRep: 2.5,
     kcalPerRepPerKgBW: 0.0048,
     loadFactor: 0.45,
+    dumbbellMode: 'pair',
+  },
+  {
+    id: 'goblet_squat',
+    name: '高脚杯深蹲',
+    aliases: ['高脚杯深蹲', '哑铃深蹲', 'goblet squat', 'dumbbell squat'],
+    type: 'strength',
+    muscleGroup: '腿',
+    baseMet: 6.0,
+    secPerRep: 3.0,
+    kcalPerRepPerKgBW: 0.0085,
+    loadFactor: 0.65,
+    dumbbellMode: 'single',
+  },
+  {
+    id: 'dumbbell_lunge',
+    name: '哑铃箭步蹲',
+    aliases: ['哑铃箭步蹲', '哑铃弓步蹲', '哑铃保加利亚蹲', 'dumbbell lunge'],
+    type: 'strength',
+    muscleGroup: '腿',
+    baseMet: 6.0,
+    secPerRep: 2.8,
+    kcalPerRepPerKgBW: 0.0082,
+    loadFactor: 0.65,
+    dumbbellMode: 'pair',
   },
   {
     id: 'barbell_squat',
     name: '杠铃深蹲',
-    aliases: ['杠铃深蹲', '深蹲', '颈后深蹲', '颈前深蹲', '高脚杯深蹲', 'squat', 'squats'],
+    aliases: ['杠铃深蹲', '深蹲', '颈后深蹲', '颈前深蹲', 'squat', 'squats'],
     type: 'strength',
     muscleGroup: '腿',
     baseMet: 6.5,
@@ -412,9 +440,21 @@ export const BUILTIN_EXERCISES: ExerciseDef[] = [
     loadFactor: 0.85,
   },
   {
+    id: 'dumbbell_row',
+    name: '哑铃划船',
+    aliases: ['哑铃划船', '单臂哑铃划船', '单臂划船', '俯身哑铃划船', 'dumbbell row'],
+    type: 'strength',
+    muscleGroup: '背',
+    baseMet: 5.3,
+    secPerRep: 2.6,
+    kcalPerRepPerKgBW: 0.0064,
+    loadFactor: 0.65,
+    dumbbellMode: 'single',
+  },
+  {
     id: 'barbell_row',
     name: '杠铃划船',
-    aliases: ['杠铃划船', '俯身划船', '哑铃划船', '单臂划船', 't杠划船', '划船', 'barbell row', 'row'],
+    aliases: ['杠铃划船', '俯身划船', 't杠划船', '划船', 'barbell row', 'row'],
     type: 'strength',
     muscleGroup: '背',
     baseMet: 5.5,
@@ -454,6 +494,7 @@ export const BUILTIN_EXERCISES: ExerciseDef[] = [
     secPerRep: 2.7,
     kcalPerRepPerKgBW: 0.0062,
     loadFactor: 0.68,
+    dumbbellMode: 'pair',
   },
   {
     id: 'lateral_raise',
@@ -465,6 +506,7 @@ export const BUILTIN_EXERCISES: ExerciseDef[] = [
     secPerRep: 2.2,
     kcalPerRepPerKgBW: 0.0038,
     loadFactor: 0.45,
+    dumbbellMode: 'pair',
   },
   {
     id: 'face_pull',
@@ -487,11 +529,24 @@ export const BUILTIN_EXERCISES: ExerciseDef[] = [
     secPerRep: 2.2,
     kcalPerRepPerKgBW: 0.0035,
     loadFactor: 0.48,
+    dumbbellMode: 'pair',
+  },
+  {
+    id: 'tricep_extension_db',
+    name: '哑铃颈后臂屈伸',
+    aliases: ['哑铃颈后臂屈伸', '颈后臂屈伸', '哑铃臂屈伸'],
+    type: 'strength',
+    muscleGroup: '手臂',
+    baseMet: 3.7,
+    secPerRep: 2.3,
+    kcalPerRepPerKgBW: 0.0037,
+    loadFactor: 0.48,
+    dumbbellMode: 'single',
   },
   {
     id: 'tricep_pushdown',
     name: '三头下压',
-    aliases: ['绳索下压', '三头下压', '颈后臂屈伸', '仰卧臂屈伸', '下压', 'tricep pushdown'],
+    aliases: ['绳索下压', '三头下压', '仰卧臂屈伸', '下压', 'tricep pushdown'],
     type: 'strength',
     muscleGroup: '手臂',
     baseMet: 3.6,

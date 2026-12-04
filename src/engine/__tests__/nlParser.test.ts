@@ -47,4 +47,12 @@ describe('nlParser', () => {
     expect(items[0].totalReps).toBe(40);
     expect(items[0].estimatedKcal).toBeGreaterThan(0);
   });
+
+  it('auto-fills global single dumbbell weight when weight is omitted', () => {
+    const profile = { ...DEFAULT_PROFILE, dumbbellWeightKg: 12.5 };
+    const items = parseWorkoutText('哑铃卧推 4组10个，哑铃划船 3组12个', profile);
+    expect(items).toHaveLength(2);
+    expect(items[0].weightKg).toBe(25);
+    expect(items[1].weightKg).toBe(12.5);
+  });
 });

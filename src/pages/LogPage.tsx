@@ -1,15 +1,18 @@
-import { Flame, Mic, Plus, Scale, Sparkles, Trash2 } from 'lucide-react';
+import { Dumbbell, Flame, Mic, MicOff, Plus, Scale, Sparkles, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { EditableItemCard } from '../components/EditableItemCard';
+import { SplitCheckinPanel } from '../components/SplitCheckinPanel';
 import { createId, todayDateStr } from '../db/database';
-import type { CustomExercise, UserProfile, WeightLog, WorkoutItem, WorkoutLog } from '../db/types';
+import type { CustomExercise, UserProfile, WeightLog, WorkoutItem, WorkoutLog, WorkoutPlan } from '../db/types';
 import { parseWorkoutWithAi } from '../engine/aiParser';
 import { calculateItemCalories } from '../engine/calorieCalc';
 import { defaultDefForMuscleGroup } from '../engine/exercises';
 import { parseWorkoutText } from '../engine/nlParser';
+import { useSpeechInput } from '../hooks/useSpeechInput';
 
 interface LogPageProps {
   profile: UserProfile;
+  plan: WorkoutPlan;
   workouts: WorkoutLog[];
   weights: WeightLog[];
   customExercises: CustomExercise[];
@@ -17,6 +20,8 @@ interface LogPageProps {
   onDeleteWorkout: (id: string) => Promise<void>;
   onSaveWeight: (weight: WeightLog) => Promise<void>;
   onSaveCustomExercise: (ex: CustomExercise) => Promise<void>;
+  onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
+  onSavePlan: (plan: WorkoutPlan) => Promise<void>;
 }
 
 const QUICK_EXAMPLES = [
@@ -27,6 +32,7 @@ const QUICK_EXAMPLES = [
 
 export function LogPage({
   profile,
+  plan,
   workouts,
   weights,
   customExercises,
@@ -34,17 +40,26 @@ export function LogPage({
   onDeleteWorkout,
   onSaveWeight,
   onSaveCustomExercise,
+  onUpdateProfile,
+  onSavePlan,
 }: LogPageProps) {
   const today = todayDateStr();
   const [date, setDate] = useState(today);
+  const [mode, setMode] = useState<'split' | 'quick'>('split');
   const [rawText, setRawText] = useState('');
   const [draftItems, setDraftItems] = useState<WorkoutItem[]>([]);
   const [parsing, setParsing] = useState(false);
   const [statusNote, setStatusNote] = useState<string | null>(null);
 
   const [showWeightBox, setShowWeightBox] = useState(false);
+  const [showDumbbellBox, setShowDumbbellBox] = useState(false);
   const todayWeight = weights.find((w) => w.date === today);
   const [weightInput, setWeightInput] = useState(String(todayWeight?.weightKg ?? profile.weightKg));
+  const [dumbbellInput, setDumbbellInput] = useState(String(profile.dumbbellWeightKg));
+
+  const speech = useSpeechInput((finalChunk) => {
+    setRawText((prev) => (prev.trim() ? `${prev.trim()}，${finalChunk}` : finalChunk));
+  });
 
   const todayLogs = workouts.filter((w) => w.date === date);
   const todayCardio = todayLogs.reduce((s, w) => s + w.cardioKcal, 0);
@@ -160,14 +175,31 @@ export function LogPage({
               onChange={(e) => setDate(e.target.value || today)}
               className="rounded-xl bg-white/10 px-2.5 py-1 text-xs text-white border border-white/15 focus:outline-none"
             />
-            <button
-              type="button"
-              onClick={() => setShowWeightBox((v) => !v)}
-              className="inline-flex items-center gap-1.5 rounded-full bg-white/15 hover:bg-white/20 px-3 py-1 text-xs font-medium"
-            >
-              <Scale className="w-3.5 h-3.5 text-emerald-400" />
-              {todayWeight ? `${todayWeight.weightKg} kg` : '记体重'}
-            </button>
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => {
+                  setDumbbellInput(String(profile.dumbbellWeightKg));
+                  setShowDumbbellBox((v) => !v);
+                  setShowWeightBox(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/20 px-2.5 py-1 text-xs font-medium tabular-nums"
+              >
+                <Dumbbell className="w-3.5 h-3.5 text-indigo-300" />
+                {profile.dumbbellWeightKg}kg
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowWeightBox((v) => !v);
+                  setShowDumbbellBox(false);
+                }}
+                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/20 px-2.5 py-1 text-xs font-medium"
+              >
+                <Scale className="w-3.5 h-3.5 text-emerald-400" />
+                {todayWeight ? `${todayWeight.weightKg} kg` : '记体重'}
+              </button>
+            </div>
           </div>
         </div>
 
@@ -212,27 +244,128 @@ export function LogPage({
             </button>
           </div>
         )}
+        {showDumbbellBox && (
+          <div className="mt-3 pt-3 border-t border-white/10 flex items-center gap-2">
+            <input
+              type="number"
+              step="0.5"
+              inputMode="decimal"
+              value={dumbbellInput}
+              onChange={(e) => setDumbbellInput(e.target.value)}
+              placeholder="单只哑铃 kg"
+              className="flex-1 rounded-xl bg-white/10 border border-white/20 px-3 py-2 text-sm text-white placeholder:text-slate-400 focus:outline-none"
+            />
+            <button
+              type="button"
+              onClick={async () => {
+                const val = Number(dumbbellInput);
+                if (!Number.isFinite(val) || val <= 0 || val > 100) return;
+                await onUpdateProfile({ dumbbellWeightKg: Number(val.toFixed(1)) });
+                setShowDumbbellBox(false);
+                setStatusNote(`已更新单只哑铃重量为 ${val.toFixed(1)} kg`);
+              }}
+              className="rounded-xl bg-indigo-500 text-white font-semibold px-4 py-2 text-sm"
+            >
+              更新单只重量
+            </button>
+          </div>
+        )}
       </section>
 
-      {/* Quick Natural Language Input */}
-      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-            <Mic className="w-4 h-4 text-indigo-600" />
-            一句话快录（支持 iOS 键盘语音）
-          </h2>
-          <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
-            {profile.aiConfig.enabled && profile.aiConfig.apiKey ? 'AI 增强' : '本地秒算'}
-          </span>
-        </div>
+      {/* Mode Switcher */}
+      <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1">
+        <button
+          type="button"
+          onClick={() => setMode('split')}
+          className={`rounded-xl py-2 text-xs font-semibold transition-all ${
+            mode === 'split' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+          }`}
+        >
+          三分化核实打卡
+        </button>
+        <button
+          type="button"
+          onClick={() => setMode('quick')}
+          className={`rounded-xl py-2 text-xs font-semibold transition-all ${
+            mode === 'quick' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+          }`}
+        >
+          实时录音 / 一句话快录
+        </button>
+      </div>
 
-        <textarea
-          rows={3}
-          value={rawText}
-          onChange={(e) => setRawText(e.target.value)}
-          placeholder="例如：跑步5公里，卧推60kg 4组10个，俯卧撑50个，跳绳消耗280大卡"
-          className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-400 focus:outline-none resize-none"
+      {mode === 'split' ? (
+        <SplitCheckinPanel
+          plan={plan}
+          profile={profile}
+          customExercises={customExercises}
+          onSavePlan={onSavePlan}
+          onSaveCheckinWorkout={async (items, summaryText) => {
+            const cardioKcal = items.filter((i) => i.type === 'cardio').reduce((s, i) => s + i.estimatedKcal, 0);
+            const strengthKcal = items.filter((i) => i.type === 'strength').reduce((s, i) => s + i.estimatedKcal, 0);
+            await onSaveWorkout({
+              id: createId('wk'),
+              date,
+              timestamp: Date.now(),
+              rawText: summaryText,
+              items,
+              cardioKcal,
+              strengthKcal,
+              totalKcal: cardioKcal + strengthKcal,
+              source: 'manual',
+            });
+            setStatusNote(`已记录 ${summaryText} (+${cardioKcal + strengthKcal} kcal)`);
+          }}
         />
+      ) : (
+        /* Quick Natural Language + Live Voice Input */
+        <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+              <Mic className="w-4 h-4 text-indigo-600" />
+              实时录音 / 一句话快录
+            </h2>
+            <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+              {profile.aiConfig.enabled && profile.aiConfig.apiKey ? 'AI 增强' : '本地秒算'}
+            </span>
+          </div>
+
+          <button
+            type="button"
+            onClick={speech.toggle}
+            className={`w-full inline-flex items-center justify-center gap-2 rounded-2xl py-3 text-sm font-semibold transition-all ${
+              speech.listening
+                ? 'bg-rose-600 text-white shadow-sm animate-pulse'
+                : 'bg-slate-900 text-white active:scale-[0.99]'
+            }`}
+          >
+            {speech.listening ? (
+              <>
+                <MicOff className="w-4 h-4" />
+                正在实时录音（点击停止）
+              </>
+            ) : (
+              <>
+                <Mic className="w-4 h-4 text-orange-400" />
+                点击实时录音说话（如“跑步5公里，卧推4组10个”）
+              </>
+            )}
+          </button>
+
+          {speech.interimText && (
+            <p className="rounded-xl bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
+              正在识别：{speech.interimText}
+            </p>
+          )}
+          {speech.error && <p className="text-xs text-rose-600">{speech.error}</p>}
+
+          <textarea
+            rows={3}
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+            placeholder="例如：跑步5公里，哑铃卧推4组10个，俯卧撑50个，跳绳消耗280大卡"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-400 focus:outline-none resize-none"
+          />
 
         <div className="flex flex-wrap gap-1.5">
           {QUICK_EXAMPLES.map((ex) => (
@@ -272,6 +405,11 @@ export function LogPage({
 
         {statusNote && <p className="text-xs text-indigo-600 font-medium px-1">{statusNote}</p>}
       </section>
+      )}
+
+      {mode === 'split' && statusNote && (
+        <p className="text-xs text-emerald-600 font-medium px-1">{statusNote}</p>
+      )}
 
       {/* Editable Draft Cards */}
       {draftItems.length > 0 && (

@@ -124,6 +124,16 @@ export function SettingsPage({ profile, onUpdateProfile, onBatchImport, onRefres
             />
           </label>
           <label className="flex flex-col gap-1">
+            <span className="text-slate-500">单只哑铃重量 (kg)</span>
+            <input
+              type="number"
+              step="0.5"
+              value={form.dumbbellWeightKg}
+              onChange={(e) => setForm({ ...form, dumbbellWeightKg: Number(e.target.value) || 10 })}
+              className="rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 tabular-nums"
+            />
+          </label>
+          <label className="flex flex-col gap-1">
             <span className="text-slate-500">性别</span>
             <select
               value={form.sex}

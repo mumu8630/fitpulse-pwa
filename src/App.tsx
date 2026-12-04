@@ -3,18 +3,21 @@ import { BottomNav, type TabId } from './components/BottomNav';
 import { SyncToast } from './components/SyncToast';
 import {
   DEFAULT_PROFILE,
+  DEFAULT_SPLIT_PLAN,
   deleteWeight,
   deleteWorkout,
   getAllWeights,
   getAllWorkouts,
   getCustomExercises,
+  getOrInitPlan,
   getOrInitProfile,
   saveCustomExercise,
+  savePlan,
   saveWorkout,
   updateProfile,
   upsertWeight,
 } from './db/database';
-import type { CustomExercise, UserProfile, WeightLog, WorkoutLog } from './db/types';
+import type { CustomExercise, UserProfile, WeightLog, WorkoutLog, WorkoutPlan } from './db/types';
 import { parseSyncHash } from './engine/huaweiSync';
 import { HistoryPage } from './pages/HistoryPage';
 import { LogPage } from './pages/LogPage';
@@ -27,20 +30,23 @@ export function App() {
   const [workouts, setWorkouts] = useState<WorkoutLog[]>([]);
   const [weights, setWeights] = useState<WeightLog[]>([]);
   const [customExercises, setCustomExercises] = useState<CustomExercise[]>([]);
+  const [plan, setPlan] = useState<WorkoutPlan>(DEFAULT_SPLIT_PLAN);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
 
   const refreshAll = useCallback(async () => {
-    const [p, w, wt, ce] = await Promise.all([
+    const [p, w, wt, ce, pl] = await Promise.all([
       getOrInitProfile(),
       getAllWorkouts(),
       getAllWeights(),
       getCustomExercises(),
+      getOrInitPlan(),
     ]);
     setProfile(p);
     setWorkouts(w);
     setWeights(wt);
     setCustomExercises(ce);
+    setPlan(pl);
     return p;
   }, []);
 
@@ -128,6 +134,7 @@ export function App() {
             {tab === 'log' && (
               <LogPage
                 profile={profile}
+                plan={plan}
                 workouts={workouts}
                 weights={weights}
                 customExercises={customExercises}
@@ -135,6 +142,11 @@ export function App() {
                 onDeleteWorkout={handleDeleteWorkout}
                 onSaveWeight={handleSaveWeight}
                 onSaveCustomExercise={handleSaveCustomExercise}
+                onUpdateProfile={handleUpdateProfile}
+                onSavePlan={async (nextPlan) => {
+                  await savePlan(nextPlan);
+                  await refreshAll();
+                }}
               />
             )}
             {tab === 'trends' && <TrendsPage profile={profile} workouts={workouts} weights={weights} />}
