@@ -52,6 +52,13 @@ export interface AiConfig {
   model: string;
 }
 
+export interface SttConfig {
+  enabled: boolean;
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
 export type FitnessGoal = 'cut' | 'maintain' | 'bulk';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate';
 
@@ -71,6 +78,7 @@ export interface UserProfile {
   weeklyKcalGoal: number;
   weeklyDaysGoal: number;
   aiConfig: AiConfig;
+  sttConfig?: SttConfig;
 }
 
 export interface PlanExercise {

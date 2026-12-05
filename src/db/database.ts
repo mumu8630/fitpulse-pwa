@@ -46,6 +46,12 @@ export const DEFAULT_PROFILE: UserProfile = {
     apiKey: '',
     model: 'deepseek-chat',
   },
+  sttConfig: {
+    enabled: false,
+    baseUrl: 'https://api.siliconflow.cn/v1',
+    apiKey: '',
+    model: 'FunAudioLLM/SenseVoiceSmall',
+  },
 };
 
 export const DEFAULT_SPLIT_PLAN: WorkoutPlan = {
@@ -185,6 +191,10 @@ export async function getOrInitProfile(): Promise<UserProfile> {
         ...DEFAULT_PROFILE.aiConfig,
         ...(existing.aiConfig ?? {}),
       },
+      sttConfig: {
+        ...DEFAULT_PROFILE.sttConfig!,
+        ...(existing.sttConfig ?? {}),
+      },
     };
   }
   await db.profile.put(DEFAULT_PROFILE);
@@ -200,6 +210,11 @@ export async function updateProfile(patch: Partial<UserProfile>): Promise<UserPr
     aiConfig: {
       ...current.aiConfig,
       ...(patch.aiConfig ?? {}),
+    },
+    sttConfig: {
+      ...DEFAULT_PROFILE.sttConfig!,
+      ...(current.sttConfig ?? {}),
+      ...(patch.sttConfig ?? {}),
     },
   };
   await db.profile.put(next);

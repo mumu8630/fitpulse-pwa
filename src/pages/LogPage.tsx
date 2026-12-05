@@ -53,7 +53,7 @@ export function LogPage({
 
   const speech = useSpeechInput((finalChunk) => {
     setRawText((prev) => (prev.trim() ? `${prev.trim()}，${finalChunk}` : finalChunk));
-  });
+  }, profile.sttConfig);
 
   const [voiceHoldMode, setVoiceHoldMode] = useState<'idle' | 'holding' | 'locked'>('idle');
   const voicePressStartRef = useRef<number>(0);
@@ -245,15 +245,18 @@ export function LogPage({
               快录
             </h2>
             <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
+              {speech.mode === 'cloud' ? '云语音 · ' : ''}
               {profile.aiConfig.enabled && profile.aiConfig.apiKey ? 'AI' : '本地'}
             </span>
           </div>
 
           <button
             type="button"
+            disabled={speech.transcribing}
             onContextMenu={(e) => e.preventDefault()}
             onPointerDown={(e) => {
               e.preventDefault();
+              if (speech.transcribing) return;
               if (speech.listening) {
                 speech.stop();
                 voiceStartedOnPressRef.current = false;
@@ -291,12 +294,19 @@ export function LogPage({
               userSelect: 'none',
             }}
             className={`w-full select-none touch-none inline-flex items-center justify-center gap-2 rounded-2xl py-3 text-sm font-semibold transition-all ${
-              speech.listening
-                ? 'bg-rose-600 text-white shadow-sm animate-pulse'
-                : 'bg-slate-900 text-white active:scale-[0.98]'
+              speech.transcribing
+                ? 'bg-indigo-600 text-white opacity-90'
+                : speech.listening
+                  ? 'bg-rose-600 text-white shadow-sm animate-pulse'
+                  : 'bg-slate-900 text-white active:scale-[0.98]'
             }`}
           >
-            {speech.listening ? (
+            {speech.transcribing ? (
+              <>
+                <Sparkles className="w-4 h-4 animate-spin" />
+                正在转文字...
+              </>
+            ) : speech.listening ? (
               <>
                 <MicOff className="w-4 h-4" />
                 {voiceHoldMode === 'holding' ? '松开结束录音' : '录音中 · 点此停止'}

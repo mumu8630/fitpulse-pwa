@@ -3,6 +3,7 @@ import {
   ChevronUp,
   Database,
   Download,
+  Mic,
   Sliders,
   Sparkles,
   Trash2,
@@ -490,6 +491,115 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
             </button>
           </div>
           {aiTestResult && <p className="text-xs text-indigo-600">{aiTestResult}</p>}
+        </div>
+      </section>
+
+      {/* Optional Cloud STT Config for iOS Standalone PWA */}
+      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+            <Mic className="w-4 h-4 text-indigo-600" />
+            语音转文字（iOS 桌面图标兼容）
+          </h2>
+          <input
+            type="checkbox"
+            checked={form.sttConfig?.enabled ?? false}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                sttConfig: {
+                  enabled: e.target.checked,
+                  baseUrl: form.sttConfig?.baseUrl ?? 'https://api.siliconflow.cn/v1',
+                  apiKey: form.sttConfig?.apiKey ?? '',
+                  model: form.sttConfig?.model ?? 'FunAudioLLM/SenseVoiceSmall',
+                },
+              })
+            }
+            className="w-4 h-4 accent-indigo-600"
+          />
+        </div>
+        <p className="text-[11px] text-slate-500 leading-relaxed">
+          开启后，点「按住说话」将直接调用麦克风录音并转文字，可在添加到主屏幕后的独立 App 中稳定使用（推荐硅基流动免费模型 <code className="text-slate-700">FunAudioLLM/SenseVoiceSmall</code>）。
+        </p>
+        <div className="space-y-2 text-xs">
+          <div className="flex items-center justify-between">
+            <span className="text-slate-500">接口地址与模型</span>
+            <button
+              type="button"
+              onClick={() =>
+                setForm({
+                  ...form,
+                  sttConfig: {
+                    enabled: true,
+                    baseUrl: 'https://api.siliconflow.cn/v1',
+                    apiKey: form.sttConfig?.apiKey ?? '',
+                    model: 'FunAudioLLM/SenseVoiceSmall',
+                  },
+                })
+              }
+              className="rounded-full bg-indigo-50 text-indigo-600 px-2.5 py-0.5 text-[11px] font-medium hover:bg-indigo-100"
+            >
+              一键填硅基流动免费预设
+            </button>
+          </div>
+          <input
+            type="url"
+            placeholder="Base URL（如 https://api.siliconflow.cn/v1）"
+            value={form.sttConfig?.baseUrl ?? 'https://api.siliconflow.cn/v1'}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                sttConfig: {
+                  enabled: form.sttConfig?.enabled ?? false,
+                  baseUrl: e.target.value,
+                  apiKey: form.sttConfig?.apiKey ?? '',
+                  model: form.sttConfig?.model ?? 'FunAudioLLM/SenseVoiceSmall',
+                },
+              })
+            }
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+          />
+          <input
+            type="password"
+            placeholder="API Key（仅保存在本机浏览器）"
+            value={form.sttConfig?.apiKey ?? ''}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                sttConfig: {
+                  enabled: form.sttConfig?.enabled ?? false,
+                  baseUrl: form.sttConfig?.baseUrl ?? 'https://api.siliconflow.cn/v1',
+                  apiKey: e.target.value,
+                  model: form.sttConfig?.model ?? 'FunAudioLLM/SenseVoiceSmall',
+                },
+              })
+            }
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+          />
+          <input
+            type="text"
+            placeholder="语音模型（如 FunAudioLLM/SenseVoiceSmall / whisper-1）"
+            value={form.sttConfig?.model ?? 'FunAudioLLM/SenseVoiceSmall'}
+            onChange={(e) =>
+              setForm({
+                ...form,
+                sttConfig: {
+                  enabled: form.sttConfig?.enabled ?? false,
+                  baseUrl: form.sttConfig?.baseUrl ?? 'https://api.siliconflow.cn/v1',
+                  apiKey: form.sttConfig?.apiKey ?? '',
+                  model: e.target.value,
+                },
+              })
+            }
+            className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2"
+          />
+          <button
+            type="button"
+            onClick={() => void handleSaveProfile()}
+            className="w-full rounded-xl bg-slate-900 text-white py-2 font-medium"
+          >
+            保存语音配置
+          </button>
         </div>
       </section>
 
