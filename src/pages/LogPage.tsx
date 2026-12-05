@@ -1,5 +1,5 @@
 import { Flame, Mic, MicOff, Plus, Sparkles, Trash2 } from 'lucide-react';
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { CalorieHeroCard } from '../components/CalorieHeroCard';
 import { EditableItemCard } from '../components/EditableItemCard';
 import { SplitCheckinPanel } from '../components/SplitCheckinPanel';
@@ -54,6 +54,17 @@ export function LogPage({
   const speech = useSpeechInput((finalChunk) => {
     setRawText((prev) => (prev.trim() ? `${prev.trim()}，${finalChunk}` : finalChunk));
   });
+
+  const [voiceHoldMode, setVoiceHoldMode] = useState<'idle' | 'holding' | 'locked'>('idle');
+  const voicePressStartRef = useRef<number>(0);
+  const voiceStartedOnPressRef = useRef<boolean>(false);
+
+  useEffect(() => {
+    if (!speech.listening && voiceHoldMode !== 'idle') {
+      setVoiceHoldMode('idle');
+      voiceStartedOnPressRef.current = false;
+    }
+  }, [speech.listening, voiceHoldMode]);
 
   const todayLogs = workouts.filter((w) => w.date === date);
   const todaySplitLog = todayLogs.find((w) => Boolean(w.planDayId));
@@ -240,22 +251,60 @@ export function LogPage({
 
           <button
             type="button"
-            onClick={speech.toggle}
-            className={`w-full inline-flex items-center justify-center gap-2 rounded-2xl py-2.5 text-sm font-semibold transition-all ${
+            onContextMenu={(e) => e.preventDefault()}
+            onPointerDown={(e) => {
+              e.preventDefault();
+              if (speech.listening) {
+                speech.stop();
+                voiceStartedOnPressRef.current = false;
+                setVoiceHoldMode('idle');
+                return;
+              }
+              voicePressStartRef.current = Date.now();
+              voiceStartedOnPressRef.current = true;
+              setVoiceHoldMode('holding');
+              speech.start();
+            }}
+            onPointerUp={() => {
+              if (!voiceStartedOnPressRef.current) return;
+              voiceStartedOnPressRef.current = false;
+              const elapsed = Date.now() - voicePressStartRef.current;
+              if (elapsed >= 260) {
+                speech.stop();
+                setVoiceHoldMode('idle');
+              } else {
+                setVoiceHoldMode('locked');
+              }
+            }}
+            onPointerCancel={() => {
+              if (!voiceStartedOnPressRef.current) return;
+              voiceStartedOnPressRef.current = false;
+              const elapsed = Date.now() - voicePressStartRef.current;
+              if (elapsed >= 260) {
+                speech.stop();
+                setVoiceHoldMode('idle');
+              }
+            }}
+            style={{
+              WebkitTouchCallout: 'none',
+              WebkitUserSelect: 'none',
+              userSelect: 'none',
+            }}
+            className={`w-full select-none touch-none inline-flex items-center justify-center gap-2 rounded-2xl py-3 text-sm font-semibold transition-all ${
               speech.listening
                 ? 'bg-rose-600 text-white shadow-sm animate-pulse'
-                : 'bg-slate-900 text-white active:scale-[0.99]'
+                : 'bg-slate-900 text-white active:scale-[0.98]'
             }`}
           >
             {speech.listening ? (
               <>
                 <MicOff className="w-4 h-4" />
-                录音中 · 点此停止
+                {voiceHoldMode === 'holding' ? '松开结束录音' : '录音中 · 点此停止'}
               </>
             ) : (
               <>
                 <Mic className="w-4 h-4 text-orange-400" />
-                语音录入
+                按住说话（松开结束）
               </>
             )}
           </button>

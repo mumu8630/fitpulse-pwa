@@ -48,17 +48,27 @@ export function useSpeechInput(onFinalText: (text: string) => void) {
   const [error, setError] = useState<string | null>(null);
   const recRef = useRef<SpeechRecognitionInstance | null>(null);
   const onFinalRef = useRef(onFinalText);
+  const latestInterimRef = useRef('');
+  const flushedRef = useRef(false);
   onFinalRef.current = onFinalText;
+
+  const flushRemainingInterim = useCallback(() => {
+    const leftover = latestInterimRef.current.trim();
+    if (!flushedRef.current && leftover) {
+      flushedRef.current = true;
+      latestInterimRef.current = '';
+      onFinalRef.current(leftover);
+    }
+  }, []);
 
   const stop = useCallback(() => {
     try {
       recRef.current?.stop();
     } catch {
-      // ignore
+      flushRemainingInterim();
     }
     setListening(false);
-    setInterimText('');
-  }, []);
+  }, [flushRemainingInterim]);
 
   const start = useCallback(() => {
     const Ctor = getSpeechCtor();
@@ -67,8 +77,16 @@ export function useSpeechInput(onFinalText: (text: string) => void) {
       return;
     }
 
+    try {
+      recRef.current?.stop();
+    } catch {
+      // ignore prior instance
+    }
+
     setError(null);
     setInterimText('');
+    latestInterimRef.current = '';
+    flushedRef.current = false;
 
     const rec = new Ctor();
     rec.lang = 'zh-CN';
@@ -87,9 +105,11 @@ export function useSpeechInput(onFinalText: (text: string) => void) {
           interim += transcript;
         }
       }
+      latestInterimRef.current = interim;
       setInterimText(interim);
       if (finalChunk.trim()) {
         onFinalRef.current(finalChunk.trim());
+        latestInterimRef.current = '';
       }
     };
 
@@ -101,10 +121,13 @@ export function useSpeechInput(onFinalText: (text: string) => void) {
       } else if (ev.error !== 'aborted') {
         setError(`识别中断 (${ev.error})`);
       }
+      flushRemainingInterim();
       setListening(false);
+      setInterimText('');
     };
 
     rec.onend = () => {
+      flushRemainingInterim();
       setListening(false);
       setInterimText('');
     };
@@ -117,7 +140,7 @@ export function useSpeechInput(onFinalText: (text: string) => void) {
       setError('启动录音失败，请重试');
       setListening(false);
     }
-  }, []);
+  }, [flushRemainingInterim]);
 
   const toggle = useCallback(() => {
     if (listening) stop();
