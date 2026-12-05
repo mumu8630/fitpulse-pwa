@@ -123,11 +123,8 @@ export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps)
   }, [workouts, weights, currentYear, report.year]);
 
   const activeBar: SummaryBarPoint | null = useMemo(() => {
-    if (report.bars.length === 0) return null;
-    const matched = selectedBarKey ? report.bars.find((b) => b.key === selectedBarKey) : undefined;
-    if (matched) return matched;
-    const latestWithData = [...report.bars].reverse().find((b) => b.totalKcal > 0);
-    return latestWithData ?? report.bars[report.bars.length - 1];
+    if (!selectedBarKey) return null;
+    return report.bars.find((b) => b.key === selectedBarKey) ?? null;
   }, [report.bars, selectedBarKey]);
 
   const selectedCell = useMemo(
@@ -302,7 +299,16 @@ export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps)
       <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-2">
         {activeBar ? (
           <div className="text-center space-y-0.5">
-            <p className="text-xs text-slate-400 font-medium">{activeBar.detailLabel}</p>
+            <div className="flex items-center justify-center gap-2">
+              <p className="text-xs text-slate-400 font-medium">{activeBar.detailLabel}</p>
+              <button
+                type="button"
+                onClick={() => setSelectedBarKey(null)}
+                className="rounded-full bg-slate-100 px-2 py-0.5 text-[10px] font-medium text-slate-500 hover:bg-slate-200/70"
+              >
+                返回累计
+              </button>
+            </div>
             <div className="flex items-baseline justify-center gap-1">
               {mode === 'year' && activeBar.activeDays > 0 && (
                 <span className="text-xs text-slate-500 mr-0.5">总计</span>
@@ -339,9 +345,22 @@ export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps)
             )}
           </div>
         ) : (
-          <div className="text-center py-2">
-            <p className="text-xs text-slate-400">{report.periodLabel}</p>
-            <p className="text-2xl font-bold text-slate-300 mt-1 tabular-nums">0 千卡</p>
+          <div className="text-center space-y-0.5">
+            <p className="text-xs text-slate-400 font-medium">{report.periodLabel}</p>
+            <div className="flex items-baseline justify-center gap-1">
+              <span className="text-xs text-slate-500 mr-0.5">累计</span>
+              <span className="text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
+                {report.totalKcal.toLocaleString()}
+              </span>
+              <span className="text-xs font-medium text-slate-500">千卡</span>
+            </div>
+            <p className="text-[11px] text-slate-400 tabular-nums pt-0.5">
+              {report.totalKcal <= 0
+                ? '暂无运动消耗记录'
+                : mode === 'day'
+                  ? `共 ${report.totalSessions} 次训练 · ${formatDuration(report.totalDurationMin)}`
+                  : `活跃 ${report.activeDays} 天 · 日均 ${report.avgDailyKcal} 千卡`}
+            </p>
           </div>
         )}
 
@@ -354,7 +373,9 @@ export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps)
                 onClick={(state) => {
                   const s = state as { activePayload?: Array<{ payload?: SummaryBarPoint }> } | null;
                   const clicked = s?.activePayload?.[0]?.payload;
-                  if (clicked?.key) setSelectedBarKey(clicked.key);
+                  if (clicked?.key) {
+                    setSelectedBarKey((prev) => (prev === clicked.key ? null : clicked.key));
+                  }
                 }}
               >
                 <CartesianGrid vertical={false} stroke="#f1f5f9" />
@@ -376,19 +397,15 @@ export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps)
                   dataKey="totalKcal"
                   radius={[6, 6, 0, 0]}
                   maxBarSize={mode === 'month' ? 8 : 16}
-                  onClick={(data) => {
-                    const p = data as unknown as SummaryBarPoint;
-                    if (p?.key) setSelectedBarKey(p.key);
-                  }}
                 >
                   {report.bars.map((entry) => {
                     const isSelected = activeBar?.key === entry.key;
                     const fill =
                       entry.totalKcal <= 0
                         ? '#f1f5f9'
-                        : isSelected
+                        : !activeBar || isSelected
                           ? '#EF5335'
-                          : '#F69B84';
+                          : '#F7B4A2';
                     return <Cell key={entry.key} fill={fill} cursor="pointer" />;
                   })}
                 </Bar>
