@@ -25,6 +25,7 @@ import {
   YAxis,
 } from 'recharts';
 import type { UserProfile, WeightLog, WorkoutLog } from '../db/types';
+import { PeriodSummaryView } from '../components/PeriodSummaryView';
 import {
   buildCalorieTrend,
   buildCardioMileageTrend,
@@ -142,6 +143,7 @@ function extractClickedPayload<T>(state: unknown): T | null {
 }
 
 export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
+  const [activeTab, setActiveTab] = useState<'trends' | 'summary'>('trends');
   const [range, setRange] = useState<TimeRange>('30d');
 
   const [layout, setLayout] = useState<TrendCardConfig[]>(loadSavedLayout);
@@ -640,38 +642,63 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
 
   return (
     <div className="space-y-4">
-      {/* Range Selector + Customize Button */}
+      {/* Page Title + Top Tab Switcher */}
       <div className="flex items-center justify-between gap-2">
         <h1 className="text-lg font-bold text-slate-900">变化与趋势</h1>
-        <div className="flex items-center gap-1.5">
-          <div className="inline-flex rounded-xl bg-slate-200/70 p-0.5">
-            {RANGES.map((r) => (
-              <button
-                key={r.id}
-                type="button"
-                onClick={() => setRange(r.id)}
-                className={`px-2 py-1 rounded-lg text-xs font-semibold transition-all ${
-                  range === r.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-                }`}
-              >
-                {r.label}
-              </button>
-            ))}
-          </div>
-          <button
-            type="button"
-            onClick={() => setShowCustomize((v) => !v)}
-            className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold border transition-colors ${
-              showCustomize
-                ? 'bg-slate-900 text-white border-slate-900'
-                : 'bg-white text-slate-700 border-slate-200'
-            }`}
-          >
-            <SlidersHorizontal className="w-3.5 h-3.5" />
-            <span>自定义</span>
-          </button>
+        <div className="inline-flex rounded-xl bg-slate-200/70 p-0.5">
+          {(
+            [
+              ['trends', '日常趋势'],
+              ['summary', '统计总结'],
+            ] as const
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              onClick={() => setActiveTab(id)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                activeTab === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
         </div>
       </div>
+
+      {activeTab === 'summary' ? (
+        <PeriodSummaryView workouts={workouts} weights={weights} />
+      ) : (
+        <>
+          {/* Range Selector + Customize Button */}
+          <div className="flex items-center justify-between gap-2">
+            <div className="inline-flex rounded-xl bg-slate-200/70 p-0.5">
+              {RANGES.map((r) => (
+                <button
+                  key={r.id}
+                  type="button"
+                  onClick={() => setRange(r.id)}
+                  className={`px-2.5 py-1 rounded-lg text-xs font-semibold transition-all ${
+                    range === r.id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  {r.label}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowCustomize((v) => !v)}
+              className={`inline-flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold border transition-colors ${
+                showCustomize
+                  ? 'bg-slate-900 text-white border-slate-900'
+                  : 'bg-white text-slate-700 border-slate-200'
+              }`}
+            >
+              <SlidersHorizontal className="w-3.5 h-3.5" />
+              <span>自定义</span>
+            </button>
+          </div>
 
       {/* Card Layout Customizer Drawer */}
       {showCustomize && (
@@ -799,6 +826,8 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
 
       {/* Customizable Cards */}
       {layout.filter((c) => c.visible).map((c) => renderCard(c.id))}
+        </>
+      )}
     </div>
   );
 }
