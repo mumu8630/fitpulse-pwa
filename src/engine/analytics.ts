@@ -286,3 +286,70 @@ export function buildWeightCalorieSeries(
       totalKcal: kcalMap.get(date) ?? 0,
     }));
 }
+
+export interface DurationTrendPoint {
+  date: string;
+  label: string;
+  totalMin: number;
+  cardioMin: number;
+  strengthMin: number;
+}
+
+export function buildDurationTrend(
+  workouts: WorkoutLog[],
+  range: TimeRange,
+): { points: DurationTrendPoint[]; totalMin: number; avgMinPerDay: number; activeDays: number } {
+  const today = todayDateStr();
+  const startDate = getStartDateForRange(
+    range,
+    workouts.map((w) => w.date),
+  );
+
+  const byDate = new Map<string, { cardioMin: number; strengthMin: number }>();
+
+  for (const w of workouts) {
+    if (w.date < startDate || w.date > today) continue;
+    const itemDurSum = w.items.reduce((s, item) => s + (item.durationMin ?? 0), 0);
+    const totalLogMin =
+      typeof w.durationMin === 'number' && w.durationMin > 0
+        ? Math.round(w.durationMin)
+        : Math.round(itemDurSum);
+    if (totalLogMin <= 0) continue;
+
+    let cardioAdd = 0;
+    let strengthAdd = 0;
+    if (itemDurSum > 0 && w.durationMin === undefined) {
+      for (const item of w.items) {
+        if (!item.durationMin || item.durationMin <= 0) continue;
+        if (item.type === 'cardio') cardioAdd += item.durationMin;
+        else strengthAdd += item.durationMin;
+      }
+    } else if (w.planDayId || w.strengthKcal >= w.cardioKcal) {
+      strengthAdd = totalLogMin;
+    } else {
+      cardioAdd = totalLogMin;
+    }
+
+    const prev = byDate.get(w.date) ?? { cardioMin: 0, strengthMin: 0 };
+    byDate.set(w.date, {
+      cardioMin: prev.cardioMin + Math.round(cardioAdd),
+      strengthMin: prev.strengthMin + Math.round(strengthAdd),
+    });
+  }
+
+  const points: DurationTrendPoint[] = [...byDate.entries()]
+    .sort((a, b) => a[0].localeCompare(b[0]))
+    .map(([date, val]) => ({
+      date,
+      label: date.slice(5),
+      totalMin: val.cardioMin + val.strengthMin,
+      cardioMin: val.cardioMin,
+      strengthMin: val.strengthMin,
+    }));
+
+  const totalMin = points.reduce((s, p) => s + p.totalMin, 0);
+  const activeDays = points.length;
+  const avgMinPerDay = activeDays > 0 ? Math.round(totalMin / activeDays) : 0;
+
+  return { points, totalMin, avgMinPerDay, activeDays };
+}

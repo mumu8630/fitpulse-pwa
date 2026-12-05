@@ -232,6 +232,7 @@ export function LogPage({
               planDayId: meta.planDayId,
               planDayName: meta.planDayName,
               missedSets: meta.missedSets,
+              durationMin: meta.durationMin,
             });
             setStatusNote(null);
           }}
@@ -451,6 +452,11 @@ export function LogPage({
                     <Flame className="w-4 h-4 text-orange-500" />
                     {log.totalKcal} kcal
                   </span>
+                  {typeof log.durationMin === 'number' && log.durationMin > 0 && (
+                    <span className="text-[11px] rounded-full bg-indigo-50 text-indigo-700 px-2 py-0.5 font-medium tabular-nums">
+                      ⏱ {log.durationMin}分钟
+                    </span>
+                  )}
                   {log.source !== 'manual' && (
                     <span className="text-[10px] rounded-full bg-emerald-50 text-emerald-700 px-2 py-0.5 font-medium">
                       {log.source === 'shortcut' ? '快捷指令' : '华为导入'}

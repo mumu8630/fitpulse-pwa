@@ -1,0 +1,715 @@
+import {
+  ArrowRight,
+  Check,
+  Flame,
+  RotateCcw,
+  SkipForward,
+  Timer,
+  Trophy,
+  Volume2,
+  VolumeX,
+  X,
+} from 'lucide-react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import type { SplitDayPlan, UserProfile } from '../db/types';
+import { buildCheckinSummary, resolvePlanExerciseWeight } from '../engine/planParser';
+import {
+  acquireWakeLock,
+  playRestDoneChime,
+  playWorkoutCompleteFanfare,
+  releaseWakeLock,
+  unlockAudioContext,
+} from '../engine/workoutAudio';
+import {
+  completeOneSet,
+  initSessionProgress,
+  toCheckinStates,
+  undoOneSet,
+} from '../engine/workoutSession';
+
+interface WorkoutModeModalProps {
+  open: boolean;
+  day: SplitDayPlan;
+  profile: UserProfile;
+  initialProgress: Record<string, number>;
+  initialElapsedSec?: number;
+  onElapsedChange?: (elapsedSec: number) => void;
+  onUpdateExerciseRest?: (exerciseId: string, seconds: number) => Promise<void>;
+  onProgressChange: (progress: Record<string, number>) => void;
+  onFinishCheckin: (progress: Record<string, number>, durationMin: number) => Promise<void>;
+  onClose: () => void;
+}
+
+type ModalPhase = 'ready' | 'resting' | 'exercise_done' | 'resting_next' | 'summary';
+
+const REST_SECONDS_KEY = 'fitpulse_rest_seconds_v1';
+const SOUND_ENABLED_KEY = 'fitpulse_workout_sound_v1';
+const REST_PRESETS = [30, 45, 60, 90];
+
+function loadSavedRestSeconds(): number {
+  try {
+    const raw = localStorage.getItem(REST_SECONDS_KEY);
+    const val = Number(raw);
+    if (Number.isFinite(val) && val >= 5 && val <= 600) return Math.round(val);
+  } catch {
+    // ignore
+  }
+  return 60;
+}
+
+function loadSavedSoundEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(SOUND_ENABLED_KEY);
+    if (raw === 'false') return false;
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
+function formatClock(sec: number): string {
+  const s = Math.max(0, Math.ceil(sec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  return `${mm}:${ss}`;
+}
+
+export function WorkoutModeModal({
+  open,
+  day,
+  profile,
+  initialProgress,
+  initialElapsedSec = 0,
+  onElapsedChange,
+  onUpdateExerciseRest,
+  onProgressChange,
+  onFinishCheckin,
+  onClose,
+}: WorkoutModeModalProps) {
+  const [progress, setProgress] = useState<Record<string, number>>(() =>
+    initSessionProgress(day.exercises, initialProgress),
+  );
+  const [activeExId, setActiveExId] = useState<string>(() => day.exercises[0]?.id ?? '');
+  const [phase, setPhase] = useState<ModalPhase>('ready');
+  const [nextExIdAfterDone, setNextExIdAfterDone] = useState<string | null>(null);
+
+  const [defaultRestSeconds, setDefaultRestSeconds] = useState<number>(loadSavedRestSeconds);
+  const [restDraft, setRestDraft] = useState<string>('60');
+  const [showRestConfig, setShowRestConfig] = useState(false);
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(loadSavedSoundEnabled);
+
+  const [restTotalSec, setRestTotalSec] = useState<number>(60);
+  const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
+  const restEndAtRef = useRef<number | null>(null);
+  const sessionStartAtRef = useRef<number>(Date.now());
+  const baseElapsedSecRef = useRef<number>(initialElapsedSec);
+  const [elapsedSec, setElapsedSec] = useState<number>(initialElapsedSec);
+  const [submitting, setSubmitting] = useState(false);
+
+  const soundRef = useRef(soundEnabled);
+  soundRef.current = soundEnabled;
+
+  // Hydrate when modal transitions to open
+  const prevOpenRef = useRef(false);
+  useEffect(() => {
+    if (open && !prevOpenRef.current) {
+      const hydrated = initSessionProgress(day.exercises, initialProgress);
+      setProgress(hydrated);
+      const firstUnfinished =
+        day.exercises.find((e) => (hydrated[e.id] ?? 0) < e.targetSets) ?? day.exercises[0];
+      setActiveExId(firstUnfinished?.id ?? '');
+      const allDone =
+        day.exercises.length > 0 &&
+        day.exercises.every((e) => (hydrated[e.id] ?? 0) >= e.targetSets);
+      setPhase(allDone ? 'summary' : 'ready');
+      setNextExIdAfterDone(null);
+      restEndAtRef.current = null;
+      baseElapsedSecRef.current = initialElapsedSec;
+      sessionStartAtRef.current = Date.now();
+      setElapsedSec(initialElapsedSec);
+      setShowRestConfig(false);
+    }
+    prevOpenRef.current = open;
+  }, [open, day, initialProgress, initialElapsedSec]);
+
+  // Live total workout elapsed timer (training + rest)
+  useEffect(() => {
+    if (!open || phase === 'summary') return;
+    const updateElapsed = () => {
+      const total =
+        baseElapsedSecRef.current +
+        Math.max(0, Math.floor((Date.now() - sessionStartAtRef.current) / 1000));
+      setElapsedSec(total);
+    };
+    updateElapsed();
+    const id = window.setInterval(updateElapsed, 1000);
+    return () => window.clearInterval(id);
+  }, [open, phase]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(REST_SECONDS_KEY, String(defaultRestSeconds));
+    } catch {
+      // ignore
+    }
+  }, [defaultRestSeconds]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(SOUND_ENABLED_KEY, String(soundEnabled));
+    } catch {
+      // ignore
+    }
+  }, [soundEnabled]);
+
+  // Screen Wake Lock while open
+  useEffect(() => {
+    if (!open) return;
+    let sentinel: WakeLockSentinel | null = null;
+    let cancelled = false;
+
+    const lock = async () => {
+      const s = await acquireWakeLock();
+      if (cancelled) {
+        await releaseWakeLock(s);
+      } else {
+        sentinel = s;
+      }
+    };
+    void lock();
+
+    const onVis = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        void lock();
+      }
+    };
+    document.addEventListener('visibilitychange', onVis);
+
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVis);
+      void releaseWakeLock(sentinel);
+    };
+  }, [open]);
+
+  const finishRestPhase = useCallback(
+    (playSound: boolean) => {
+      restEndAtRef.current = null;
+      setRestRemainingSec(0);
+      if (playSound && soundRef.current) {
+        playRestDoneChime();
+      }
+      if (phase === 'resting_next') {
+        if (nextExIdAfterDone) {
+          setActiveExId(nextExIdAfterDone);
+        }
+        setNextExIdAfterDone(null);
+      }
+      setPhase('ready');
+    },
+    [nextExIdAfterDone, phase],
+  );
+
+  // Timestamp-based countdown interval
+  useEffect(() => {
+    if (!open || (phase !== 'resting' && phase !== 'resting_next')) return;
+
+    const tick = () => {
+      const endAt = restEndAtRef.current;
+      if (!endAt) return;
+      const rem = (endAt - Date.now()) / 1000;
+      if (rem <= 0) {
+        finishRestPhase(true);
+      } else {
+        setRestRemainingSec(rem);
+      }
+    };
+
+    tick();
+    const id = window.setInterval(tick, 200);
+    return () => window.clearInterval(id);
+  }, [open, phase, finishRestPhase]);
+
+  const startRest = (targetPhase: 'resting' | 'resting_next', durationSec: number) => {
+    const safeSec = Math.max(5, Math.round(durationSec));
+    restEndAtRef.current = Date.now() + safeSec * 1000;
+    setRestTotalSec(safeSec);
+    setRestRemainingSec(safeSec);
+    setPhase(targetPhase);
+  };
+
+  const adjustRest = (deltaSec: number) => {
+    if (!restEndAtRef.current) return;
+    const nextEnd = Math.max(Date.now() + 1000, restEndAtRef.current + deltaSec * 1000);
+    restEndAtRef.current = nextEnd;
+    const newRem = (nextEnd - Date.now()) / 1000;
+    setRestRemainingSec(newRem);
+    if (newRem > restTotalSec) setRestTotalSec(Math.ceil(newRem));
+  };
+
+  const activeEx = useMemo(
+    () => day.exercises.find((e) => e.id === activeExId) ?? day.exercises[0],
+    [day.exercises, activeExId],
+  );
+
+  const activeRestSec = activeEx?.restSeconds ?? defaultRestSeconds;
+
+  const totalDoneSets = useMemo(
+    () => day.exercises.reduce((s, e) => s + Math.min(e.targetSets, progress[e.id] ?? 0), 0),
+    [day.exercises, progress],
+  );
+
+  const summaryData = useMemo(() => {
+    const checkinStates = toCheckinStates(day.exercises, progress);
+    return buildCheckinSummary(day, checkinStates, profile);
+  }, [day, progress, profile]);
+
+  if (!open || !activeEx) return null;
+
+  const doneSetsForActive = progress[activeEx.id] ?? 0;
+  const currentSetNumber = Math.min(doneSetsForActive + 1, activeEx.targetSets);
+  const isOnFinalSet = doneSetsForActive + 1 >= activeEx.targetSets;
+  const resolvedWeight = resolvePlanExerciseWeight(activeEx, profile);
+
+  const applyRestForActive = (sec: number) => {
+    const clamped = Math.min(600, Math.max(5, Math.round(sec)));
+    setDefaultRestSeconds(clamped);
+    setRestDraft(String(clamped));
+    if (onUpdateExerciseRest) {
+      void onUpdateExerciseRest(activeEx.id, clamped);
+    }
+  };
+
+  const handleCompleteSet = () => {
+    unlockAudioContext();
+    const res = completeOneSet(day.exercises, progress, activeEx.id);
+    setProgress(res.nextProgress);
+    onProgressChange(res.nextProgress);
+
+    if (res.isAllCompleted) {
+      if (soundEnabled) playWorkoutCompleteFanfare();
+      setPhase('summary');
+      return;
+    }
+
+    if (res.isLastSetOfExercise) {
+      setNextExIdAfterDone(res.nextUnfinishedExerciseId);
+      setPhase('exercise_done');
+      return;
+    }
+
+    startRest('resting', activeRestSec);
+  };
+
+  const handleUndoSet = () => {
+    const next = undoOneSet(progress, activeEx.id);
+    setProgress(next);
+    onProgressChange(next);
+  };
+
+  const handleSelectExercise = (exId: string) => {
+    restEndAtRef.current = null;
+    setNextExIdAfterDone(null);
+    setActiveExId(exId);
+    setPhase('ready');
+  };
+
+  const nextExerciseObj = nextExIdAfterDone
+    ? day.exercises.find((e) => e.id === nextExIdAfterDone) ?? null
+    : null;
+
+  // Keep-style center circle SVG ring math
+  const circleRadius = 110;
+  const circleCircumference = 2 * Math.PI * circleRadius;
+  const setFraction = activeEx.targetSets > 0 ? Math.min(1, doneSetsForActive / activeEx.targetSets) : 0;
+  const restFraction = restTotalSec > 0 ? Math.max(0, Math.min(1, restRemainingSec / restTotalSec)) : 0;
+  const ringOffset =
+    phase === 'resting' || phase === 'resting_next'
+      ? circleCircumference * (1 - restFraction)
+      : circleCircumference * (1 - setFraction);
+
+  const elapsedMin = Math.max(1, Math.round(elapsedSec / 60));
+
+  const handleExit = () => {
+    const latestSec =
+      baseElapsedSecRef.current +
+      Math.max(0, Math.floor((Date.now() - sessionStartAtRef.current) / 1000));
+    onElapsedChange?.(latestSec);
+    onClose();
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 bg-[#0F1117] text-white flex flex-col justify-between safe-top pb-[env(safe-area-inset-bottom)]">
+      {/* Minimal Top Bar */}
+      <div>
+        <header className="px-5 pt-4 pb-2 flex items-center justify-between">
+          <button
+            type="button"
+            onClick={handleExit}
+            aria-label="退出"
+            className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 flex items-center justify-center text-white/75 active:scale-95 transition-transform"
+          >
+            <X className="w-4 h-4" />
+          </button>
+
+          <span className="text-sm font-semibold text-white/55 tabular-nums tracking-wide">
+            {formatClock(elapsedSec)}
+          </span>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                unlockAudioContext();
+                setSoundEnabled((v) => !v);
+              }}
+              aria-label={soundEnabled ? '静音' : '开启声音'}
+              className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 flex items-center justify-center text-white/75"
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-4 h-4 text-[#24C789]" />
+              ) : (
+                <VolumeX className="w-4 h-4 text-white/40" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRestDraft(String(activeRestSec));
+                setShowRestConfig((v) => !v);
+              }}
+              className={`h-9 rounded-full px-3 inline-flex items-center gap-1 text-xs font-semibold tabular-nums transition-colors ${
+                showRestConfig ? 'bg-[#24C789] text-[#0F1117]' : 'bg-white/8 text-white/80'
+              }`}
+            >
+              <Timer className="w-3.5 h-3.5" />
+              {activeRestSec}s
+            </button>
+          </div>
+        </header>
+
+        {/* Per-Exercise Rest Config Popover */}
+        {showRestConfig && (
+          <div className="mx-5 mt-1 rounded-2xl bg-[#181B24] border border-white/10 p-3 space-y-2.5">
+            <div className="flex items-center justify-between text-xs">
+              <span className="text-white/80 font-medium truncate">{activeEx.name} 休息时长</span>
+              {onUpdateExerciseRest && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void onUpdateExerciseRest('__ALL__', activeRestSec);
+                    setShowRestConfig(false);
+                  }}
+                  className="text-[11px] text-[#24C789] shrink-0"
+                >
+                  应用全部
+                </button>
+              )}
+            </div>
+            <div className="grid grid-cols-4 gap-1.5">
+              {REST_PRESETS.map((sec) => (
+                <button
+                  key={sec}
+                  type="button"
+                  onClick={() => {
+                    applyRestForActive(sec);
+                    setShowRestConfig(false);
+                  }}
+                  className={`rounded-xl py-2 text-xs font-bold tabular-nums transition-all ${
+                    activeRestSec === sec
+                      ? 'bg-[#24C789] text-[#0F1117]'
+                      : 'bg-white/8 text-white/70 hover:bg-white/12'
+                  }`}
+                >
+                  {sec}s
+                </button>
+              ))}
+            </div>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                inputMode="numeric"
+                value={restDraft}
+                onChange={(e) => {
+                  setRestDraft(e.target.value);
+                  const parsed = Number(e.target.value);
+                  if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 600) {
+                    applyRestForActive(parsed);
+                  }
+                }}
+                onBlur={() => {
+                  const parsed = Number(restDraft);
+                  if (!Number.isFinite(parsed) || parsed < 5 || parsed > 600) {
+                    setRestDraft(String(activeRestSec));
+                  }
+                }}
+                placeholder="自定义秒数"
+                className="flex-1 rounded-xl bg-white/8 border border-white/10 px-3 py-1.5 text-xs text-white tabular-nums focus:outline-none focus:border-[#24C789]"
+              />
+              <button
+                type="button"
+                onClick={() => setShowRestConfig(false)}
+                className="rounded-xl bg-white/12 px-3 py-1.5 text-xs font-medium text-white"
+              >
+                完成
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Slim Exercise Switcher */}
+        <div className="px-5 pt-3 flex items-center gap-5 overflow-x-auto no-scrollbar">
+          {day.exercises.map((ex) => {
+            const done = progress[ex.id] ?? 0;
+            const isComplete = done >= ex.targetSets;
+            const isCurrent = ex.id === activeEx.id && phase !== 'summary';
+            return (
+              <button
+                key={ex.id}
+                type="button"
+                onClick={() => handleSelectExercise(ex.id)}
+                className={`shrink-0 pb-2 text-xs font-semibold transition-all border-b-2 inline-flex items-center gap-1 ${
+                  isCurrent
+                    ? 'text-white border-[#24C789]'
+                    : isComplete
+                      ? 'text-[#24C789]/80 border-transparent'
+                      : 'text-white/35 border-transparent'
+                }`}
+              >
+                {isComplete && <Check className="w-3 h-3" strokeWidth={3} />}
+                <span>{ex.name}</span>
+                <span className="tabular-nums opacity-70">
+                  {done}/{ex.targetSets}
+                </span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+
+      {/* Spacious Keep-Style Center Stage */}
+      <main className="flex-1 flex flex-col items-center justify-center px-6">
+        {(phase === 'ready' || phase === 'resting' || phase === 'resting_next') && (
+          <div className="w-full max-w-sm flex flex-col items-center text-center">
+            {/* Exercise Title */}
+            <h2 className="text-3xl font-bold tracking-tight text-white">
+              {phase === 'resting_next' && nextExerciseObj ? nextExerciseObj.name : activeEx.name}
+            </h2>
+            <p className="mt-1.5 text-sm text-white/45 tabular-nums">
+              {activeEx.targetReps}次{resolvedWeight ? ` · ${resolvedWeight}kg` : ''}
+            </p>
+
+            {/* Giant 240px Circle: GO -> Countdown */}
+            <div className="relative w-60 h-60 my-8 flex items-center justify-center">
+              <svg className="absolute inset-0 w-60 h-60 -rotate-90 pointer-events-none" viewBox="0 0 240 240">
+                <circle
+                  cx="120"
+                  cy="120"
+                  r={circleRadius}
+                  fill="none"
+                  stroke="rgba(255,255,255,0.08)"
+                  strokeWidth="6"
+                />
+                <circle
+                  cx="120"
+                  cy="120"
+                  r={circleRadius}
+                  fill="none"
+                  stroke={phase === 'ready' ? '#24C789' : '#FBBF24'}
+                  strokeWidth="6"
+                  strokeLinecap="round"
+                  strokeDasharray={circleCircumference}
+                  strokeDashoffset={ringOffset}
+                  style={{ transition: 'stroke-dashoffset 0.2s linear, stroke 0.3s ease' }}
+                />
+              </svg>
+
+              {phase === 'ready' ? (
+                <button
+                  type="button"
+                  onClick={handleCompleteSet}
+                  className="relative w-48 h-48 rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white shadow-[0_0_50px_rgba(36,199,137,0.35)] flex items-center justify-center active:scale-95 transition-transform"
+                >
+                  <span className="text-5xl font-extrabold tracking-wider leading-none select-none">
+                    {isOnFinalSet ? '完成' : '休息'}
+                  </span>
+                </button>
+              ) : (
+                <div className="relative w-48 h-48 rounded-full bg-[#161922] flex items-center justify-center">
+                  <span className="text-6xl font-bold tracking-tight tabular-nums text-white">
+                    {formatClock(restRemainingSec)}
+                  </span>
+                </div>
+              )}
+            </div>
+
+            {/* Clean Set Indicator OR Countdown Actions */}
+            {phase === 'ready' ? (
+              <div className="space-y-3">
+                <p className="text-base font-semibold text-white/90 tabular-nums">
+                  第 {currentSetNumber} / {activeEx.targetSets} 组
+                </p>
+                <div className="flex flex-wrap items-center justify-center gap-2">
+                  {Array.from({ length: activeEx.targetSets }).map((_, idx) => {
+                    const isDone = idx < doneSetsForActive;
+                    const isCurrentDot = idx === doneSetsForActive;
+                    return (
+                      <span
+                        key={idx}
+                        className={`h-2 rounded-full transition-all ${
+                          isDone
+                            ? 'w-2 bg-[#24C789]'
+                            : isCurrentDot
+                              ? 'w-5 bg-white'
+                              : 'w-2 bg-white/15'
+                        }`}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <div className="flex items-center justify-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => adjustRest(-15)}
+                  className="rounded-full bg-white/8 hover:bg-white/15 px-4 py-2 text-xs font-semibold text-white/80 tabular-nums active:scale-95 transition-transform"
+                >
+                  -15s
+                </button>
+                <button
+                  type="button"
+                  onClick={() => finishRestPhase(false)}
+                  className="rounded-full bg-white text-[#0F1117] font-bold px-6 py-2.5 text-sm active:scale-95 transition-transform inline-flex items-center gap-1.5"
+                >
+                  <SkipForward className="w-4 h-4" />
+                  跳过
+                </button>
+                <button
+                  type="button"
+                  onClick={() => adjustRest(15)}
+                  className="rounded-full bg-white/8 hover:bg-white/15 px-4 py-2 text-xs font-semibold text-white/80 tabular-nums active:scale-95 transition-transform"
+                >
+                  +15s
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {phase === 'exercise_done' && (
+          <div className="w-full max-w-xs flex flex-col items-center text-center space-y-8">
+            <div className="w-32 h-32 rounded-full bg-[#24C789]/15 border-2 border-[#24C789] flex items-center justify-center">
+              <Check className="w-12 h-12 text-[#24C789]" strokeWidth={3} />
+            </div>
+            <div className="space-y-1">
+              <h2 className="text-2xl font-bold text-white">{activeEx.name} 完成</h2>
+              {nextExerciseObj && (
+                <p className="text-sm text-white/45">下一项：{nextExerciseObj.name}</p>
+              )}
+            </div>
+
+            <div className="w-full space-y-3">
+              <button
+                type="button"
+                onClick={() => startRest('resting_next', activeRestSec)}
+                className="w-full rounded-full bg-white/10 hover:bg-white/15 text-white font-semibold py-3.5 text-sm active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-2"
+              >
+                <Timer className="w-4 h-4 text-amber-300" />
+                休息 {activeRestSec}s
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  if (nextExIdAfterDone) setActiveExId(nextExIdAfterDone);
+                  setNextExIdAfterDone(null);
+                  setPhase('ready');
+                }}
+                className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white font-bold py-3.5 text-sm active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-2"
+              >
+                <span>下一个动作</span>
+                <ArrowRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+        )}
+
+        {phase === 'summary' && (
+          <div className="w-full max-w-xs flex flex-col items-center text-center space-y-7">
+            <div className="w-20 h-20 rounded-full bg-[#24C789]/15 border border-[#24C789]/40 flex items-center justify-center">
+              <Trophy className="w-9 h-9 text-[#24C789]" />
+            </div>
+            <h2 className="text-2xl font-bold text-white">训练完成</h2>
+
+            <div className="w-full grid grid-cols-2 gap-3">
+              <div className="rounded-2xl bg-white/5 py-4 px-3">
+                <p className="text-xs text-white/45">总用时</p>
+                <p className="text-2xl font-bold text-white tabular-nums mt-1">
+                  {elapsedMin} <span className="text-xs font-normal text-white/45">分钟</span>
+                </p>
+              </div>
+              <div className="rounded-2xl bg-white/5 py-4 px-3">
+                <p className="text-xs text-white/45 inline-flex items-center gap-1">
+                  <Flame className="w-3.5 h-3.5 text-orange-400" />
+                  消耗
+                </p>
+                <p className="text-2xl font-bold text-[#24C789] tabular-nums mt-1">
+                  {summaryData.totalKcal} <span className="text-xs font-normal text-white/45">kcal</span>
+                </p>
+              </div>
+            </div>
+
+            <button
+              type="button"
+              disabled={submitting || summaryData.items.length === 0}
+              onClick={async () => {
+                setSubmitting(true);
+                try {
+                  await onFinishCheckin(progress, elapsedMin);
+                } finally {
+                  setSubmitting(false);
+                }
+              }}
+              className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white font-bold py-4 text-base active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-2"
+            >
+              <Check className="w-5 h-5" strokeWidth={3} />
+              {submitting ? '保存中...' : `完成打卡 (${totalDoneSets}组)`}
+            </button>
+          </div>
+        )}
+      </main>
+
+      {/* Quiet Bottom Action Bar */}
+      <footer className="px-6 pb-6 h-12 flex items-center justify-center gap-6 text-xs text-white/40">
+        {phase === 'ready' && (
+          <>
+            {doneSetsForActive > 0 && (
+              <button
+                type="button"
+                onClick={handleUndoSet}
+                className="inline-flex items-center gap-1 hover:text-white/75"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                撤销
+              </button>
+            )}
+            {day.exercises.length > 1 && (
+              <button
+                type="button"
+                onClick={() => {
+                  const idx = day.exercises.findIndex((e) => e.id === activeEx.id);
+                  const next = day.exercises[(idx + 1) % day.exercises.length];
+                  if (next) handleSelectExercise(next.id);
+                }}
+                className="inline-flex items-center gap-1 hover:text-white/75"
+              >
+                <SkipForward className="w-3.5 h-3.5" />
+                下一个
+              </button>
+            )}
+          </>
+        )}
+      </footer>
+    </div>
+  );
+}

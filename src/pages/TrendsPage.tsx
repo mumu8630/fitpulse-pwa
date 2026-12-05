@@ -1,5 +1,5 @@
 import {
-  Award,
+  Clock,
   Eye,
   EyeOff,
   Flame,
@@ -29,12 +29,11 @@ import {
   buildCalorieTrend,
   buildCardioMileageTrend,
   buildConsistencyHeatmap,
-  buildStrengthProgress,
+  buildDurationTrend,
   buildWeightCalorieSeries,
-  getStrengthExerciseNames,
   type CalorieTrendPoint,
+  type DurationTrendPoint,
   type HeatmapCell,
-  type StrengthProgressPoint,
   type TimeRange,
 } from '../engine/analytics';
 
@@ -44,7 +43,7 @@ interface TrendsPageProps {
   weights: WeightLog[];
 }
 
-type TrendCardId = 'calories' | 'heatmap' | 'strength' | 'cardio' | 'weight';
+type TrendCardId = 'calories' | 'heatmap' | 'duration' | 'cardio' | 'weight';
 
 interface TrendCardConfig {
   id: TrendCardId;
@@ -54,20 +53,20 @@ interface TrendCardConfig {
 const CARD_LABELS: Record<TrendCardId, string> = {
   calories: '每日热量消耗',
   heatmap: '打卡热力图与目标',
-  strength: '力量动作进步曲线',
+  duration: '训练时长趋势',
   cardio: '有氧里程周累计',
   weight: '体重变化 × 训练消耗',
 };
 
 const DEFAULT_LAYOUT: TrendCardConfig[] = [
   { id: 'calories', visible: true },
+  { id: 'duration', visible: true },
   { id: 'weight', visible: true },
   { id: 'heatmap', visible: true },
-  { id: 'strength', visible: true },
   { id: 'cardio', visible: true },
 ];
 
-const LAYOUT_STORAGE_KEY = 'fitpulse_trends_layout_v1';
+const LAYOUT_STORAGE_KEY = 'fitpulse_trends_layout_v2';
 
 function loadSavedLayout(): TrendCardConfig[] {
   try {
@@ -144,7 +143,6 @@ function extractClickedPayload<T>(state: unknown): T | null {
 
 export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
   const [range, setRange] = useState<TimeRange>('30d');
-  const [strengthMetric, setStrengthMetric] = useState<'totalReps' | 'totalVolume'>('totalReps');
 
   const [layout, setLayout] = useState<TrendCardConfig[]>(loadSavedLayout);
   const [showCustomize, setShowCustomize] = useState(false);
@@ -157,7 +155,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
 
   const [pinnedCalorie, setPinnedCalorie] = useState<CalorieTrendPoint | null>(null);
   const [pinnedHeatmap, setPinnedHeatmap] = useState<HeatmapCell | null>(null);
-  const [pinnedStrength, setPinnedStrength] = useState<StrengthProgressPoint | null>(null);
+  const [pinnedDuration, setPinnedDuration] = useState<DurationTrendPoint | null>(null);
   const [pinnedCardio, setPinnedCardio] = useState<{ label: string; distanceKm: number; sessions: number } | null>(
     null,
   );
@@ -176,21 +174,9 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
     }
   }, [layout]);
 
-  const strengthNames = useMemo(() => getStrengthExerciseNames(workouts), [workouts]);
-  const [selectedEx, setSelectedEx] = useState<string>('');
-
-  useEffect(() => {
-    if (!selectedEx && strengthNames.length > 0) {
-      setSelectedEx(strengthNames[0]);
-    }
-  }, [strengthNames, selectedEx]);
-
   const calorieTrend = useMemo(() => buildCalorieTrend(workouts, range), [workouts, range]);
   const heatmap = useMemo(() => buildConsistencyHeatmap(workouts, 84), [workouts]);
-  const strengthProg = useMemo(
-    () => (selectedEx ? buildStrengthProgress(workouts, selectedEx) : null),
-    [workouts, selectedEx],
-  );
+  const durationTrend = useMemo(() => buildDurationTrend(workouts, range), [workouts, range]);
   const cardioMileage = useMemo(() => buildCardioMileageTrend(workouts, range), [workouts, range]);
   const weightSeries = useMemo(() => buildWeightCalorieSeries(workouts, weights, range), [workouts, weights, range]);
 
@@ -519,7 +505,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
           </section>
         );
 
-      case 'strength':
+      case 'duration':
         return (
           <section
             key={id}
@@ -527,64 +513,34 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
           >
             <div className="flex items-center justify-between gap-2">
               <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-indigo-600" />
-                力量动作进步曲线
+                <Clock className="w-4 h-4 text-indigo-600" />
+                训练时长趋势
               </h2>
-              {strengthNames.length > 0 && (
-                <select
-                  value={selectedEx}
-                  onChange={(e) => {
-                    setSelectedEx(e.target.value);
-                    setPinnedStrength(null);
-                  }}
-                  className="rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1 text-xs font-medium text-slate-700"
-                >
-                  {strengthNames.map((name) => (
-                    <option key={name} value={name}>
-                      {name}
-                    </option>
-                  ))}
-                </select>
+              {durationTrend.totalMin > 0 && (
+                <div className="flex items-center gap-1.5 text-[11px] tabular-nums">
+                  <span className="rounded-lg bg-indigo-50 text-indigo-700 px-2 py-0.5 font-medium">
+                    累计 {durationTrend.totalMin} 分钟
+                  </span>
+                  <span className="rounded-lg bg-slate-100 text-slate-600 px-2 py-0.5 font-medium">
+                    场均 {durationTrend.avgMinPerDay} 分钟
+                  </span>
+                </div>
               )}
             </div>
 
-            {strengthProg && strengthProg.points.length > 0 ? (
+            {durationTrend.points.length > 0 ? (
               <>
-                <div className="flex items-center justify-between">
-                  <div className="flex gap-2 text-[11px] tabular-nums">
-                    <span className="rounded-lg bg-indigo-50 text-indigo-700 px-2 py-0.5 font-medium">
-                      最高次数 {strengthProg.prReps} 个
-                    </span>
-                    {strengthProg.prWeight > 0 && (
-                      <span className="rounded-lg bg-amber-50 text-amber-700 px-2 py-0.5 font-medium">
-                        最大负重 {strengthProg.prWeight} kg
-                      </span>
-                    )}
-                  </div>
-                  {strengthProg.prVolume > 0 && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setStrengthMetric((m) => (m === 'totalReps' ? 'totalVolume' : 'totalReps'))
-                      }
-                      className="text-[11px] text-indigo-600 font-medium"
-                    >
-                      切换：{strengthMetric === 'totalReps' ? '总次数' : '总容量(kg)'}
-                    </button>
-                  )}
-                </div>
-
-                {pinnedStrength && (
+                {pinnedDuration && (
                   <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs tabular-nums">
                     <span className="flex items-center gap-1.5">
                       <Pin className="w-3 h-3 text-indigo-400" />
-                      {pinnedStrength.date} · {pinnedStrength.totalReps}个
-                      {pinnedStrength.maxWeightKg > 0 && ` · ${pinnedStrength.maxWeightKg}kg`}
-                      {` · ${pinnedStrength.estimatedKcal}kcal`}
+                      {pinnedDuration.date} · 总时长 <b>{pinnedDuration.totalMin}</b> 分钟
+                      {pinnedDuration.strengthMin > 0 && ` · 力量 ${pinnedDuration.strengthMin}分`}
+                      {pinnedDuration.cardioMin > 0 && ` · 有氧 ${pinnedDuration.cardioMin}分`}
                     </span>
                     <button
                       type="button"
-                      onClick={() => setPinnedStrength(null)}
+                      onClick={() => setPinnedDuration(null)}
                       className="text-slate-400 hover:text-white"
                     >
                       <X className="w-3.5 h-3.5" />
@@ -595,11 +551,11 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                 <div className="h-44 w-full">
                   <ResponsiveContainer width="100%" height="100%">
                     <LineChart
-                      data={strengthProg.points}
+                      data={durationTrend.points}
                       margin={{ top: 6, right: 8, left: -24, bottom: 0 }}
                       onClick={(state) => {
-                        const pt = extractClickedPayload<StrengthProgressPoint>(state);
-                        if (pt) setPinnedStrength(pt);
+                        const pt = extractClickedPayload<DurationTrendPoint>(state);
+                        if (pt) setPinnedDuration(pt);
                       }}
                     >
                       <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
@@ -608,19 +564,21 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                       <Tooltip contentStyle={{ borderRadius: 12, border: '1px solid #e2e8f0', fontSize: 12 }} />
                       <Line
                         type="monotone"
-                        dataKey={strengthMetric}
+                        dataKey="totalMin"
                         stroke="#6366f1"
                         strokeWidth={2.5}
                         dot={{ r: 3.5, fill: '#6366f1' }}
                         activeDot={{ r: 5 }}
-                        name={strengthMetric === 'totalReps' ? '总次数' : '容量(kg)'}
+                        name="训练时长 (分钟)"
                       />
                     </LineChart>
                   </ResponsiveContainer>
                 </div>
               </>
             ) : (
-              <p className="py-6 text-center text-xs text-slate-400">暂无力量训练记录</p>
+              <p className="py-6 text-center text-xs text-slate-400">
+                暂无时长记录（使用「运动模式」跟练或输入“慢跑30分钟”即可自动统计）
+              </p>
             )}
           </section>
         );

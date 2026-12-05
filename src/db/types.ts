@@ -31,6 +31,7 @@ export interface WorkoutLog {
   cardioKcal: number;
   strengthKcal: number;
   totalKcal: number;
+  durationMin?: number;
   source: DataSource;
   planDayId?: string;
   planDayName?: string;
@@ -88,6 +89,7 @@ export interface PlanExercise {
   muscleGroup: MuscleGroup;
   targetSets: number;
   targetReps: number;
+  restSeconds?: number;
   useDumbbell?: 'pair' | 'single';
   customWeightKg?: number;
 }

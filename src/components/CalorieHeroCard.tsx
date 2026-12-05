@@ -137,6 +137,81 @@ function getFoodBurnText(kcal: number): string {
   return `已干掉 ${(kcal / 320).toFixed(1)} 份炸鸡腿 🍗 · 燃脂 ${fatGrams}g`;
 }
 
+function buildDailyBrief(params: {
+  todayTotal: number;
+  yesterdayTotal: number;
+  safeGoal: number;
+  reachedGoal: boolean;
+  isToday: boolean;
+}): string {
+  const { todayTotal, yesterdayTotal, safeGoal, reachedGoal, isToday } = params;
+  const hour = new Date().getHours();
+  const isLateNight = isToday && (hour >= 22 || hour < 5);
+  const isMorning = isToday && hour >= 5 && hour < 10;
+  const isEvening = isToday && hour >= 19 && hour < 22;
+
+  if (todayTotal > 0) {
+    if (yesterdayTotal > 0) {
+      const diff = todayTotal - yesterdayTotal;
+      if (isLateNight) {
+        const cmp =
+          diff > 0
+            ? `比昨天还多燃 ${diff} kcal`
+            : diff < 0
+              ? `比昨天少 ${Math.abs(diff)} kcal，量力而行刚刚好`
+              : '和昨天一模一样稳';
+        return `🌙 这么晚还在加练，太狠了！${cmp}，练完记得拉伸早点睡 💤`;
+      }
+      if (diff >= 100) {
+        return `🚀 火力反超！今天比昨天多燃了 ${diff} kcal，状态直接起飞！`;
+      }
+      if (diff > 0) {
+        return `🔥 状态稳步上涨，已经比昨天多消耗 ${diff} kcal，今天超棒！`;
+      }
+      if (diff === 0) {
+        return `🎯 节奏大师！今天消耗 ${todayTotal} kcal，和昨天一模一样稳！`;
+      }
+      if (reachedGoal) {
+        return `🏆 今日 ${safeGoal} kcal 目标已达标！虽比昨天少 ${Math.abs(diff)} kcal，依然稳赢！`;
+      }
+      return `💪 已消耗 ${todayTotal} kcal，距昨天还差 ${Math.abs(diff)} kcal，要不要再冲两组？`;
+    }
+
+    // yesterdayTotal === 0
+    if (isLateNight) {
+      return `🌙 深夜自律人！这么晚还练出 ${todayTotal} kcal，拉伸完早点休息哦 💤`;
+    }
+    if (isMorning) {
+      return `☀️ 一大早就开练拿下 ${todayTotal} kcal，今天代谢直接拉满！`;
+    }
+    if (reachedGoal) {
+      return `⚡ 满血回归！一口气拿下 ${todayTotal} kcal，直接达成今日目标！`;
+    }
+    const left = Math.max(0, safeGoal - todayTotal);
+    return `🔥 今天已经开练 ${todayTotal} kcal，再烧 ${left} kcal 就完成今日目标啦！`;
+  }
+
+  // todayTotal === 0
+  if (isLateNight) {
+    return yesterdayTotal > 0
+      ? `🌙 夜深了，昨天刚燃了 ${yesterdayTotal} kcal，太累就早点休息明天再战！`
+      : `🌙 已经很晚啦，今天太累就好好睡一觉，明天再向 ${safeGoal} kcal 出发！`;
+  }
+  if (yesterdayTotal >= safeGoal) {
+    return isEvening
+      ? `🌆 晚上黄金训练时间！昨天超稳拿下 ${yesterdayTotal} kcal，今晚继续？`
+      : `🌟 昨天燃了 ${yesterdayTotal} kcal（已达标！），今天继续稳稳拿下！`;
+  }
+  if (yesterdayTotal > 0) {
+    return isMorning
+      ? `☀️ 早安！昨天消耗 ${yesterdayTotal} kcal，今天找个时间动起来 💪`
+      : `👏 昨天消耗 ${yesterdayTotal} kcal 已经很棒了，今天继续冲啊 💪`;
+  }
+  return isEvening
+    ? `🌆 晚上好！昨天好好充了电，现在刚好动 20 分钟冲向 ${safeGoal} kcal！`
+    : `☀️ 昨天好好充了电，今天向 ${safeGoal} kcal 目标出发！`;
+}
+
 export function CalorieHeroCard({
   date,
   today,
@@ -229,12 +304,13 @@ export function CalorieHeroCard({
   const cardioLen = (todayCardio / denom) * circumference;
   const strengthLen = (todayStrength / denom) * circumference;
 
-  const briefText =
-    yesterdayTotal >= safeGoal
-      ? `🌟 昨日消耗 ${yesterdayTotal} kcal（已达标！）已经超棒了，今天继续稳稳拿下！`
-      : yesterdayTotal > 0
-        ? `👏 昨日消耗 ${yesterdayTotal} kcal，已经很棒了！今天继续冲啊 💪`
-        : `☀️ 昨天好好充了电，今天向 ${safeGoal} kcal 目标出发！`;
+  const briefText = buildDailyBrief({
+    todayTotal: targetKcal,
+    yesterdayTotal,
+    safeGoal,
+    reachedGoal,
+    isToday: date === today,
+  });
 
   return (
     <>

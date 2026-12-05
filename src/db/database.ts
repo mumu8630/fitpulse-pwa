@@ -228,9 +228,17 @@ export async function getAllWorkouts(): Promise<WorkoutLog[]> {
 
 export async function saveWorkout(log: WorkoutLog): Promise<void> {
   const summary = summarizeItems(log.items);
+  const derivedDurationMin = log.items.reduce((s, item) => s + (item.durationMin ?? 0), 0);
+  const durationMin =
+    typeof log.durationMin === 'number' && log.durationMin > 0
+      ? Math.round(log.durationMin)
+      : derivedDurationMin > 0
+        ? Math.round(derivedDurationMin)
+        : undefined;
   await db.workouts.put({
     ...log,
     ...summary,
+    ...(durationMin !== undefined ? { durationMin } : {}),
   });
 }
 

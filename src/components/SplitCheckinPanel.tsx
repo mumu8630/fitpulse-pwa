@@ -27,14 +27,17 @@ import {
   resolveScheduleForDate,
   type CheckinState,
 } from '../engine/planParser';
+import { toCheckinStates } from '../engine/workoutSession';
 import { CelebrationBurst } from './CelebrationBurst';
 import { DatePickerModal } from './DatePickerModal';
+import { WorkoutModeModal } from './WorkoutModeModal';
 
 export interface CheckinMeta {
   existingId?: string;
   planDayId: string;
   planDayName: string;
   missedSets: number;
+  durationMin?: number;
 }
 
 interface SplitCheckinPanelProps {
@@ -94,6 +97,11 @@ export function SplitCheckinPanel({
   const [showSchedule, setShowSchedule] = useState(false);
   const [showStartDatePicker, setShowStartDatePicker] = useState(false);
   const [showImporter, setShowImporter] = useState(false);
+  const [workoutModeOpen, setWorkoutModeOpen] = useState(false);
+  const [sessionProgressByDay, setSessionProgressByDay] = useState<
+    Record<string, Record<string, number>>
+  >({});
+  const [elapsedSecByDay, setElapsedSecByDay] = useState<Record<string, number>>({});
 
   // Celebration & Rest-day playful state
   const [burstKey, setBurstKey] = useState(0);
@@ -200,17 +208,63 @@ export function SplitCheckinPanel({
     setImportNote(null);
   };
 
+  const partialProgress = activeDay ? sessionProgressByDay[activeDay.id] : undefined;
+  const partialDoneSets = Object.values(partialProgress ?? {}).reduce((a, b) => a + b, 0);
+  const hasPartialProgress = partialDoneSets > 0;
+
+  const clearDaySession = (dayId: string) => {
+    setSessionProgressByDay((prev) => {
+      const copy = { ...prev };
+      delete copy[dayId];
+      return copy;
+    });
+    setElapsedSecByDay((prev) => {
+      const copy = { ...prev };
+      delete copy[dayId];
+      return copy;
+    });
+  };
+
   const handleConfirmCheckin = async () => {
     if (!activeDay || !summary || summary.items.length === 0) return;
     setBurstEmojis(['🎉', '🔥', '💪', '✨', '🏆']);
     setBurstKey((k) => k + 1);
     const missedDesc = summary.missedSets > 0 ? `（缺 ${summary.missedSets} 组）` : '（全部完成）';
+    const recordedSec = elapsedSecByDay[activeDay.id] ?? 0;
     await onSaveCheckinWorkout(summary.items, `${activeDay.name} 打卡${missedDesc}`, {
       existingId: editingCheckin ? todaySplitLog?.id : undefined,
       planDayId: activeDay.id,
       planDayName: activeDay.name,
       missedSets: summary.missedSets,
+      ...(recordedSec > 0 ? { durationMin: Math.max(1, Math.round(recordedSec / 60)) } : {}),
     });
+    clearDaySession(activeDay.id);
+    setEditingCheckin(false);
+  };
+
+  const handlePartialCheckin = async () => {
+    if (!activeDay || !partialProgress) return;
+    const partialStates = toCheckinStates(activeDay.exercises, partialProgress);
+    const partialSummary = buildCheckinSummary(activeDay, partialStates, profile);
+    if (partialSummary.items.length === 0) return;
+    setStates(partialStates);
+    setBurstEmojis(['🎉', '🔥', '💪', '✨', '🏆']);
+    setBurstKey((k) => k + 1);
+    const missedDesc =
+      partialSummary.missedSets > 0 ? `（缺 ${partialSummary.missedSets} 组）` : '（全部完成）';
+    const recordedSec = elapsedSecByDay[activeDay.id] ?? 0;
+    await onSaveCheckinWorkout(
+      partialSummary.items,
+      `${activeDay.name} 跟练打卡${missedDesc}`,
+      {
+        existingId: editingCheckin ? todaySplitLog?.id : undefined,
+        planDayId: activeDay.id,
+        planDayName: activeDay.name,
+        missedSets: partialSummary.missedSets,
+        ...(recordedSec > 0 ? { durationMin: Math.max(1, Math.round(recordedSec / 60)) } : {}),
+      },
+    );
+    clearDaySession(activeDay.id);
     setEditingCheckin(false);
   };
 
@@ -467,67 +521,96 @@ export function SplitCheckinPanel({
                   </div>
 
                   {d.exercises.map((ex, eIdx) => (
-                    <div key={ex.id} className="grid grid-cols-12 gap-1 items-center text-[11px]">
-                      <input
-                        type="text"
-                        value={ex.name}
-                        onChange={(e) => {
-                          const next = structuredClone(editingPlan);
-                          next.days[dIdx].exercises[eIdx].name = e.target.value;
-                          setDraftPlan(next);
-                        }}
-                        className="col-span-4 rounded-lg border border-slate-200 px-1.5 py-1"
-                      />
-                      <select
-                        value={ex.muscleGroup}
-                        onChange={(e) => {
-                          const next = structuredClone(editingPlan);
-                          next.days[dIdx].exercises[eIdx].muscleGroup = e.target.value as MuscleGroup;
-                          setDraftPlan(next);
-                        }}
-                        className="col-span-2 rounded-lg border border-slate-200 px-1 py-1"
-                      >
-                        {MUSCLES.map((m) => (
-                          <option key={m} value={m}>
-                            {m}
-                          </option>
-                        ))}
-                      </select>
-                      <input
-                        type="number"
-                        min={1}
-                        value={ex.targetReps}
-                        onChange={(e) => {
-                          const next = structuredClone(editingPlan);
-                          next.days[dIdx].exercises[eIdx].targetReps = Math.max(1, Number(e.target.value) || 1);
-                          setDraftPlan(next);
-                        }}
-                        className="col-span-2 rounded-lg border border-slate-200 px-1.5 py-1 text-center tabular-nums"
-                        title="个数"
-                      />
-                      <input
-                        type="number"
-                        min={1}
-                        value={ex.targetSets}
-                        onChange={(e) => {
-                          const next = structuredClone(editingPlan);
-                          next.days[dIdx].exercises[eIdx].targetSets = Math.max(1, Number(e.target.value) || 1);
-                          setDraftPlan(next);
-                        }}
-                        className="col-span-2 rounded-lg border border-slate-200 px-1.5 py-1 text-center tabular-nums"
-                        title="组数"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const next = structuredClone(editingPlan);
-                          next.days[dIdx].exercises.splice(eIdx, 1);
-                          setDraftPlan(next);
-                        }}
-                        className="col-span-2 flex justify-center text-slate-400 hover:text-rose-500"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
+                    <div key={ex.id} className="rounded-xl bg-slate-50/80 border border-slate-200/70 p-2 space-y-1.5 text-[11px]">
+                      <div className="flex items-center gap-1.5">
+                        <input
+                          type="text"
+                          value={ex.name}
+                          onChange={(e) => {
+                            const next = structuredClone(editingPlan);
+                            next.days[dIdx].exercises[eIdx].name = e.target.value;
+                            setDraftPlan(next);
+                          }}
+                          className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-slate-800"
+                        />
+                        <select
+                          value={ex.muscleGroup}
+                          onChange={(e) => {
+                            const next = structuredClone(editingPlan);
+                            next.days[dIdx].exercises[eIdx].muscleGroup = e.target.value as MuscleGroup;
+                            setDraftPlan(next);
+                          }}
+                          className="w-16 rounded-lg border border-slate-200 bg-white px-1 py-1 text-slate-700"
+                        >
+                          {MUSCLES.map((m) => (
+                            <option key={m} value={m}>
+                              {m}
+                            </option>
+                          ))}
+                        </select>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = structuredClone(editingPlan);
+                            next.days[dIdx].exercises.splice(eIdx, 1);
+                            setDraftPlan(next);
+                          }}
+                          className="p-1 text-slate-400 hover:text-rose-500"
+                          aria-label="删除动作"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                      <div className="grid grid-cols-3 gap-1.5">
+                        <label className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-500">
+                          <span className="shrink-0">次数</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={ex.targetReps}
+                            onChange={(e) => {
+                              const next = structuredClone(editingPlan);
+                              next.days[dIdx].exercises[eIdx].targetReps = Math.max(1, Number(e.target.value) || 1);
+                              setDraftPlan(next);
+                            }}
+                            className="w-full min-w-0 text-right font-semibold text-slate-800 tabular-nums focus:outline-none"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-500">
+                          <span className="shrink-0">组数</span>
+                          <input
+                            type="number"
+                            min={1}
+                            value={ex.targetSets}
+                            onChange={(e) => {
+                              const next = structuredClone(editingPlan);
+                              next.days[dIdx].exercises[eIdx].targetSets = Math.max(1, Number(e.target.value) || 1);
+                              setDraftPlan(next);
+                            }}
+                            className="w-full min-w-0 text-right font-semibold text-slate-800 tabular-nums focus:outline-none"
+                          />
+                        </label>
+                        <label className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-500">
+                          <span className="shrink-0">休</span>
+                          <input
+                            type="number"
+                            min={5}
+                            max={600}
+                            placeholder="60"
+                            value={ex.restSeconds ?? ''}
+                            onChange={(e) => {
+                              const next = structuredClone(editingPlan);
+                              const raw = e.target.value.trim();
+                              next.days[dIdx].exercises[eIdx].restSeconds = raw
+                                ? Math.min(600, Math.max(5, Number(raw) || 60))
+                                : undefined;
+                              setDraftPlan(next);
+                            }}
+                            className="w-full min-w-0 text-right font-semibold text-indigo-600 tabular-nums focus:outline-none"
+                          />
+                          <span className="shrink-0">秒</span>
+                        </label>
+                      </div>
                     </div>
                   ))}
                 </div>
@@ -637,28 +720,58 @@ export function SplitCheckinPanel({
               })}
             </div>
 
-            {/* Big Work Clock-In Style Circular Check-In Button */}
+            {/* Center Primary Workout Mode Circle + Direct Check-in Option */}
             {summary && (
               <div className="py-3 flex flex-col items-center justify-center">
                 <div className="relative flex items-center justify-center">
-                  <span className="absolute w-32 h-32 rounded-full bg-emerald-400/35 animate-ring-pulse pointer-events-none" />
+                  <span className="absolute w-32 h-32 rounded-full bg-[#24C789]/30 animate-ring-pulse pointer-events-none" />
+                  <button
+                    type="button"
+                    onClick={() => setWorkoutModeOpen(true)}
+                    className="relative w-32 h-32 rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white shadow-[0_10px_30px_rgba(36,199,137,0.35)] flex flex-col items-center justify-center active:scale-95 transition-transform"
+                  >
+                    <span className="text-5xl font-black italic tracking-tighter leading-none select-none">
+                      GO!
+                    </span>
+                    {activeDay &&
+                      Object.values(sessionProgressByDay[activeDay.id] ?? {}).some((v) => v > 0) && (
+                        <span className="mt-1 text-[11px] font-bold text-white/85 tabular-nums">
+                          继续 · {Object.values(sessionProgressByDay[activeDay.id] ?? {}).reduce((a, b) => a + b, 0)}组
+                        </span>
+                      )}
+                  </button>
+                </div>
+
+                {hasPartialProgress ? (
+                  <div className="mt-3.5 flex items-center justify-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => void handlePartialCheckin()}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 px-3.5 py-1.5 text-xs font-semibold text-emerald-700 active:scale-95 transition-all tabular-nums"
+                    >
+                      <Check className="w-3.5 h-3.5" strokeWidth={2.6} />
+                      按已练打卡 ({partialDoneSets}组)
+                    </button>
+                    <button
+                      type="button"
+                      disabled={summary.items.length === 0}
+                      onClick={() => void handleConfirmCheckin()}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 px-3.5 py-1.5 text-xs font-semibold text-slate-600 active:scale-95 transition-all"
+                    >
+                      全部直接打卡
+                    </button>
+                  </div>
+                ) : (
                   <button
                     type="button"
                     disabled={summary.items.length === 0}
                     onClick={() => void handleConfirmCheckin()}
-                    className="relative w-32 h-32 rounded-full bg-gradient-to-br from-emerald-500 to-teal-600 disabled:from-slate-300 disabled:to-slate-400 text-white shadow-lg flex flex-col items-center justify-center gap-0.5 active:scale-95 transition-transform"
+                    className="mt-3.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 px-4 py-1.5 text-xs font-semibold text-slate-600 active:scale-95 transition-all tabular-nums"
                   >
-                    <Check className="w-10 h-10" strokeWidth={3.2} />
-                    <span className="text-sm font-bold tracking-wide">
-                      {editingCheckin ? '更新打卡' : '打卡'}
-                    </span>
-                    <span className="text-[11px] text-emerald-100 tabular-nums">+{summary.totalKcal} kcal</span>
+                    <Check className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2.6} />
+                    {editingCheckin ? `更新打卡 (+${summary.totalKcal} kcal)` : `已锻炼，直接打卡`}
                   </button>
-                </div>
-                <p className="mt-2.5 text-xs text-slate-500 tabular-nums">
-                  {activeDay?.name} · {summary.completedCount}/{summary.totalCount} 项
-                  {summary.missedSets > 0 ? ` · 缺 ${summary.missedSets} 组` : ''}
-                </p>
+                )}
               </div>
             )}
 
@@ -716,9 +829,14 @@ export function SplitCheckinPanel({
                               {!ex.useDumbbell && resolvedWeight && (
                                 <span className="text-[11px] text-slate-500 tabular-nums">{resolvedWeight}kg</span>
                               )}
+                              {(partialProgress?.[ex.id] ?? 0) > 0 && (
+                                <span className="inline-flex items-center rounded-full bg-emerald-50 text-emerald-700 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
+                                  已跟练 {partialProgress?.[ex.id]}/{ex.targetSets}
+                                </span>
+                              )}
                             </div>
                             <p className="text-[11px] text-slate-500 tabular-nums">
-                              {ex.targetReps}个 × {ex.targetSets}组
+                              {ex.targetReps}个 × {ex.targetSets}组 · 休{ex.restSeconds ?? 60}s
                               {missed > 0 && (
                                 <span className="ml-1.5 font-semibold text-amber-600">
                                   · 缺 {actualSets === 0 ? ex.targetSets : missed} 组
@@ -778,6 +896,80 @@ export function SplitCheckinPanel({
         onSelect={(ymd) => void handleUpdateSchedule({ startDate: ymd })}
         onClose={() => setShowStartDatePicker(false)}
       />
+
+      {activeDay && (
+        <WorkoutModeModal
+          open={workoutModeOpen}
+          day={activeDay}
+          profile={profile}
+          initialProgress={sessionProgressByDay[activeDay.id] ?? {}}
+          initialElapsedSec={elapsedSecByDay[activeDay.id] ?? 0}
+          onElapsedChange={(sec) => {
+            setElapsedSecByDay((prev) => ({ ...prev, [activeDay.id]: sec }));
+          }}
+          onUpdateExerciseRest={async (exerciseId, seconds) => {
+            const nextPlan = structuredClone(plan);
+            const targetDay = nextPlan.days.find((d) => d.id === activeDay.id);
+            if (!targetDay) return;
+            if (exerciseId === '__ALL__') {
+              for (const item of targetDay.exercises) {
+                item.restSeconds = seconds;
+              }
+            } else {
+              const targetEx = targetDay.exercises.find((e) => e.id === exerciseId);
+              if (targetEx) targetEx.restSeconds = seconds;
+            }
+            await onSavePlan(nextPlan);
+          }}
+          onProgressChange={(nextProgress) => {
+            setSessionProgressByDay((prev) => ({
+              ...prev,
+              [activeDay.id]: nextProgress,
+            }));
+          }}
+          onFinishCheckin={async (finalProgress, durationMin) => {
+            const nextStates = toCheckinStates(activeDay.exercises, finalProgress);
+            setStates(nextStates);
+            const finalSummary = buildCheckinSummary(
+              activeDay,
+              nextStates,
+              profile,
+            );
+            if (finalSummary.items.length > 0) {
+              setBurstEmojis(['🎉', '🔥', '💪', '✨', '🏆']);
+              setBurstKey((k) => k + 1);
+              const missedDesc =
+                finalSummary.missedSets > 0
+                  ? `（缺 ${finalSummary.missedSets} 组）`
+                  : '（全部完成）';
+              await onSaveCheckinWorkout(
+                finalSummary.items,
+                `${activeDay.name} 跟练打卡${missedDesc}`,
+                {
+                  existingId: editingCheckin ? todaySplitLog?.id : undefined,
+                  planDayId: activeDay.id,
+                  planDayName: activeDay.name,
+                  missedSets: finalSummary.missedSets,
+                  durationMin,
+                },
+              );
+              setEditingCheckin(false);
+            }
+            setSessionProgressByDay((prev) => {
+              const copy = { ...prev };
+              delete copy[activeDay.id];
+              return copy;
+            });
+            setElapsedSecByDay((prev) => {
+              const copy = { ...prev };
+              delete copy[activeDay.id];
+              return copy;
+            });
+            setWorkoutModeOpen(false);
+          }}
+          onClose={() => setWorkoutModeOpen(false)}
+        />
+      )}
     </div>
   );
 }
