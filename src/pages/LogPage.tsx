@@ -250,6 +250,14 @@ export function LogPage({
             </span>
           </div>
 
+          <textarea
+            rows={3}
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+            placeholder="例如：跑步5公里，俯卧撑50个"
+            className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-400 focus:outline-none resize-none"
+          />
+
           <button
             type="button"
             disabled={speech.transcribing}
@@ -325,14 +333,6 @@ export function LogPage({
             </p>
           )}
           {speech.error && <p className="text-xs text-rose-600">{speech.error}</p>}
-
-          <textarea
-            rows={3}
-            value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            placeholder="例如：跑步5公里，俯卧撑50个"
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-400 focus:outline-none resize-none"
-          />
 
         <div className="flex flex-wrap gap-1.5">
           {QUICK_EXAMPLES.map((ex) => (
