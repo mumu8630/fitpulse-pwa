@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { BottomNav, type TabId } from './components/BottomNav';
 import { SyncToast } from './components/SyncToast';
 import {
@@ -33,6 +33,26 @@ export function App() {
   const [plan, setPlan] = useState<WorkoutPlan>(DEFAULT_SPLIT_PLAN);
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [ready, setReady] = useState(false);
+  const toastTimerRef = useRef<number | null>(null);
+
+  const showToast = useCallback((msg: string) => {
+    setSyncMessage(msg);
+    if (toastTimerRef.current !== null) {
+      window.clearTimeout(toastTimerRef.current);
+    }
+    toastTimerRef.current = window.setTimeout(() => {
+      setSyncMessage(null);
+      toastTimerRef.current = null;
+    }, 2400);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (toastTimerRef.current !== null) {
+        window.clearTimeout(toastTimerRef.current);
+      }
+    };
+  }, []);
 
   const refreshAll = useCallback(async () => {
     const [p, w, wt, ce, pl] = await Promise.all([
@@ -89,31 +109,37 @@ export function App() {
   const handleSaveWorkout = async (log: WorkoutLog) => {
     await saveWorkout(log);
     await refreshAll();
+    showToast(`训练已保存（${log.totalKcal} kcal）`);
   };
 
   const handleDeleteWorkout = async (id: string) => {
     await deleteWorkout(id);
     await refreshAll();
+    showToast('已删除训练记录');
   };
 
   const handleSaveWeight = async (weight: WeightLog) => {
     await upsertWeight(weight);
     await refreshAll();
+    showToast(`体重已保存（${weight.weightKg} kg）`);
   };
 
   const handleDeleteWeight = async (date: string) => {
     await deleteWeight(date);
     await refreshAll();
+    showToast('已删除体重记录');
   };
 
   const handleSaveCustomExercise = async (ex: CustomExercise) => {
     await saveCustomExercise(ex);
     await refreshAll();
+    showToast(`已保存动作：${ex.name}`);
   };
 
-  const handleUpdateProfile = async (patch: Partial<UserProfile>) => {
+  const handleUpdateProfile = async (patch: Partial<UserProfile>, toastMsg?: string) => {
     await updateProfile(patch);
     await refreshAll();
+    showToast(toastMsg || '设置已保存');
   };
 
   return (
@@ -140,6 +166,7 @@ export function App() {
                 onSavePlan={async (nextPlan) => {
                   await savePlan(nextPlan);
                   await refreshAll();
+                  showToast('三分化计划已保存');
                 }}
               />
             )}
@@ -156,6 +183,7 @@ export function App() {
               <SettingsPage
                 profile={profile}
                 onUpdateProfile={handleUpdateProfile}
+                onNotify={showToast}
                 onRefreshAll={async () => {
                   await refreshAll();
                 }}

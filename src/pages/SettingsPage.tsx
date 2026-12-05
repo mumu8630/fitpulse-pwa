@@ -24,7 +24,8 @@ import { testAiConnection } from '../engine/aiParser';
 
 interface SettingsPageProps {
   profile: UserProfile;
-  onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
+  onUpdateProfile: (patch: Partial<UserProfile>, toastMsg?: string) => Promise<void>;
+  onNotify?: (msg: string) => void;
   onRefreshAll: () => Promise<void>;
 }
 
@@ -66,13 +67,14 @@ function buildNumericDrafts(p: UserProfile): Record<NumericKey, string> {
   };
 }
 
-export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: SettingsPageProps) {
+export function SettingsPage({ profile, onUpdateProfile, onNotify, onRefreshAll }: SettingsPageProps) {
   const [form, setForm] = useState(profile);
   const [numInputs, setNumInputs] = useState<Record<NumericKey, string>>(() =>
     buildNumericDrafts(profile),
   );
   const [profileExpanded, setProfileExpanded] = useState(false);
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
+  const [savedSection, setSavedSection] = useState<'profile' | 'goals' | 'ai' | 'stt' | null>(null);
   const [aiTestResult, setAiTestResult] = useState<string | null>(null);
 
   const handleNumericChange = (key: NumericKey, raw: string, opts?: { optional?: boolean }) => {
@@ -104,7 +106,10 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
     setNumInputs((prev) => ({ ...prev, [key]: String(val) }));
   };
 
-  const handleSaveProfile = async () => {
+  const handleSaveProfile = async (
+    section: 'profile' | 'goals' | 'ai' | 'stt' = 'goals',
+    toastMsg = '个人设置已保存',
+  ) => {
     const normalized: UserProfile = {
       ...form,
       heightCm: form.heightCm > 0 ? form.heightCm : 175,
@@ -117,9 +122,13 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
     };
     setForm(normalized);
     setNumInputs(buildNumericDrafts(normalized));
-    await onUpdateProfile(normalized);
-    setSavedMsg('个人设置已保存');
-    setTimeout(() => setSavedMsg(null), 2500);
+    await onUpdateProfile(normalized, toastMsg);
+    setSavedSection(section);
+    setSavedMsg(toastMsg);
+    setTimeout(() => {
+      setSavedMsg(null);
+      setSavedSection((prev) => (prev === section ? null : prev));
+    }, 2000);
   };
 
   const handleExportJson = async () => {
@@ -340,12 +349,14 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
             <button
               type="button"
               onClick={async () => {
-                await handleSaveProfile();
+                await handleSaveProfile('profile', '个人基础信息已保存');
                 setProfileExpanded(false);
               }}
-              className="w-full rounded-2xl bg-indigo-600 text-white font-semibold py-2 text-xs hover:bg-indigo-700 transition-colors"
+              className={`w-full rounded-2xl text-white font-semibold py-2 text-xs transition-colors ${
+                savedSection === 'profile' ? 'bg-emerald-600' : 'bg-indigo-600 hover:bg-indigo-700'
+              }`}
             >
-              保存并收起
+              {savedSection === 'profile' ? '✓ 已保存' : '保存并收起'}
             </button>
           </div>
         )}
@@ -371,6 +382,7 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
             weeklyKcalGoal: String(weeklyKcalGoal),
           }));
           setSavedMsg(`已填入推荐目标 ${dailyKcalGoal} kcal/天`);
+          onNotify?.(`已填入推荐目标 ${dailyKcalGoal} kcal/天，点击保存生效`);
           setTimeout(() => setSavedMsg(null), 2500);
         }}
       />
@@ -419,10 +431,12 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
 
         <button
           type="button"
-          onClick={() => void handleSaveProfile()}
-          className="w-full rounded-2xl bg-slate-900 text-white font-semibold py-2.5 text-sm"
+          onClick={() => void handleSaveProfile('goals', '体征与目标已保存')}
+          className={`w-full rounded-2xl text-white font-semibold py-2.5 text-sm transition-colors ${
+            savedSection === 'goals' ? 'bg-emerald-600' : 'bg-slate-900'
+          }`}
         >
-          保存体征与目标
+          {savedSection === 'goals' ? '✓ 已保存' : '保存体征与目标'}
         </button>
       </section>
 
@@ -473,10 +487,12 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
           <div className="flex gap-2">
             <button
               type="button"
-              onClick={() => void handleSaveProfile()}
-              className="flex-1 rounded-xl bg-slate-900 text-white py-2 font-medium"
+              onClick={() => void handleSaveProfile('ai', 'AI 配置已保存')}
+              className={`flex-1 rounded-xl text-white py-2 font-medium transition-colors ${
+                savedSection === 'ai' ? 'bg-emerald-600' : 'bg-slate-900'
+              }`}
             >
-              保存 AI 配置
+              {savedSection === 'ai' ? '✓ 已保存' : '保存 AI 配置'}
             </button>
             <button
               type="button"
@@ -595,10 +611,12 @@ export function SettingsPage({ profile, onUpdateProfile, onRefreshAll }: Setting
           />
           <button
             type="button"
-            onClick={() => void handleSaveProfile()}
-            className="w-full rounded-xl bg-slate-900 text-white py-2 font-medium"
+            onClick={() => void handleSaveProfile('stt', '语音配置已保存')}
+            className={`w-full rounded-xl text-white py-2 font-medium transition-colors ${
+              savedSection === 'stt' ? 'bg-emerald-600' : 'bg-slate-900'
+            }`}
           >
-            保存语音配置
+            {savedSection === 'stt' ? '✓ 已保存' : '保存语音配置'}
           </button>
         </div>
       </section>

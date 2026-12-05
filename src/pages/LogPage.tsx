@@ -1,4 +1,4 @@
-import { Flame, Mic, MicOff, Plus, Sparkles, Trash2 } from 'lucide-react';
+import { Flame, Mic, MicOff, Plus, Sparkles, Trash2, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { CalorieHeroCard } from '../components/CalorieHeroCard';
 import { EditableItemCard } from '../components/EditableItemCard';
@@ -21,7 +21,7 @@ interface LogPageProps {
   onDeleteWorkout: (id: string) => Promise<void>;
   onSaveWeight: (weight: WeightLog) => Promise<void>;
   onSaveCustomExercise: (ex: CustomExercise) => Promise<void>;
-  onUpdateProfile: (patch: Partial<UserProfile>) => Promise<void>;
+  onUpdateProfile: (patch: Partial<UserProfile>, toastMsg?: string) => Promise<void>;
   onSavePlan: (plan: WorkoutPlan) => Promise<void>;
 }
 
@@ -179,7 +179,7 @@ export function LogPage({
         }}
         onSaveWeight={onSaveWeight}
         onUpdateDumbbell={async (w) => {
-          await onUpdateProfile({ dumbbellWeightKg: w });
+          await onUpdateProfile({ dumbbellWeightKg: w }, `单只哑铃重量已更新为 ${w} kg`);
           setStatusNote(`已更新单只哑铃重量为 ${w} kg`);
         }}
       />
@@ -250,13 +250,31 @@ export function LogPage({
             </span>
           </div>
 
-          <textarea
-            rows={3}
-            value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            placeholder="例如：跑步5公里，俯卧撑50个"
-            className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-400 focus:outline-none resize-none"
-          />
+          <div className="relative">
+            <textarea
+              rows={3}
+              value={rawText}
+              onChange={(e) => setRawText(e.target.value)}
+              placeholder="例如：跑步5公里，俯卧撑50个"
+              className={`w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-400 focus:outline-none resize-none ${
+                rawText.length > 0 ? 'pb-9' : ''
+              }`}
+            />
+            {rawText.length > 0 && (
+              <button
+                type="button"
+                onClick={() => {
+                  setRawText('');
+                  setDraftItems([]);
+                  setStatusNote(null);
+                }}
+                className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-slate-200/90 hover:bg-slate-300 text-slate-600 px-2.5 py-1 text-[11px] font-medium transition-colors"
+              >
+                <X className="w-3 h-3" />
+                清空
+              </button>
+            )}
+          </div>
 
           <button
             type="button"
