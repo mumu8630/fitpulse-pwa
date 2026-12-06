@@ -11,7 +11,7 @@ export const WORKOUT_SOUND_OPTIONS: WorkoutSoundOption[] = [
   { id: 'piano', label: '温暖钢琴', desc: '柔和和弦' },
   { id: 'radar', label: '雷达唤醒', desc: '闹钟节奏' },
   { id: 'chime', label: '水晶风铃', desc: '清透悦耳' },
-  { id: 'voice', label: '语音提醒', desc: '中文播报' },
+  { id: 'voice', label: '清纯女声', desc: '甜美鼓励' },
 ];
 
 type SynthClipKey = 'silent_loop' | 'tick' | 'marimba' | 'piano' | 'radar' | 'chime' | 'fanfare';
@@ -22,6 +22,7 @@ const clipUrlCache = new Map<SynthClipKey, string>();
 let alarmAudioEl: HTMLAudioElement | null = null;
 let keepAliveAudioEl: HTMLAudioElement | null = null;
 let tickAudioEl: HTMLAudioElement | null = null;
+let coachAudioEl: HTMLAudioElement | null = null;
 let sharedAudioCtx: AudioContext | null = null;
 
 let customRingtoneUrl: string | null = null;
@@ -64,6 +65,36 @@ function getKeepAliveAudioEl(): HTMLAudioElement | null {
 function getTickAudioEl(): HTMLAudioElement | null {
   if (!tickAudioEl) tickAudioEl = createAudioEl();
   return tickAudioEl;
+}
+
+function getCoachAudioEl(): HTMLAudioElement | null {
+  if (!coachAudioEl) coachAudioEl = createAudioEl();
+  return coachAudioEl;
+}
+
+function coachUrl(filename: string): string {
+  const base = (import.meta as unknown as { env?: { BASE_URL?: string } }).env?.BASE_URL ?? '/';
+  return `${base.endsWith('/') ? base : `${base}/`}audio/coach/${filename}`;
+}
+
+function playCoachMp3(filename: string, fallbackText: string): void {
+  const el = getCoachAudioEl();
+  if (el) {
+    try {
+      el.loop = false;
+      el.src = coachUrl(filename);
+      el.currentTime = 0;
+      el.volume = 1;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => speakZh(fallbackText));
+      }
+      return;
+    } catch {
+      // fall through
+    }
+  }
+  speakZh(fallbackText);
 }
 
 function encodeWavUrl(samples: Float32Array): string {
@@ -302,7 +333,7 @@ export function unlockAudioContext(): void {
 
     const silentUrl = getClipUrl('silent_loop');
     if (silentUrl) {
-      for (const el of [getAlarmAudioEl(), getTickAudioEl()]) {
+      for (const el of [getAlarmAudioEl(), getTickAudioEl(), getCoachAudioEl()]) {
         if (el && el.paused && !el.src) {
           el.src = silentUrl;
           el.volume = 0.01;
@@ -418,14 +449,15 @@ export function stopAlarmLoop(): void {
     window.clearTimeout(previewStopTimer);
     previewStopTimer = null;
   }
-  const el = getAlarmAudioEl();
-  if (el) {
-    try {
-      el.loop = false;
-      el.pause();
-      el.currentTime = 0;
-    } catch {
-      // ignore
+  for (const el of [getAlarmAudioEl(), getCoachAudioEl()]) {
+    if (el) {
+      try {
+        el.loop = false;
+        el.pause();
+        el.currentTime = 0;
+      } catch {
+        // ignore
+      }
     }
   }
   try {
@@ -443,15 +475,7 @@ export function stopAlarmLoop(): void {
 export function previewWorkoutSound(soundId: WorkoutSoundId): void {
   stopAlarmLoop();
   if (soundId === 'voice') {
-    const url = resolveAlarmUrl('marimba');
-    const el = getAlarmAudioEl();
-    if (el && url) {
-      el.loop = false;
-      el.src = url;
-      el.volume = 0.85;
-      void el.play().catch(() => {});
-    }
-    speakZh('休息结束，开始下一组');
+    playCoachMp3('rest_done.mp3', '休息结束啦，开始下一组吧！');
     return;
   }
 
@@ -497,18 +521,10 @@ export function startAlarmLoop(soundId: WorkoutSoundId): void {
 
   if (soundId === 'voice') {
     const triggerVoice = () => {
-      const el = getAlarmAudioEl();
-      const url = resolveAlarmUrl('marimba');
-      if (el && url) {
-        el.loop = false;
-        el.src = url;
-        el.volume = 0.8;
-        void el.play().catch(() => fallbackWebAudio('marimba'));
-      }
-      speakZh('休息结束，开始下一组');
+      playCoachMp3('rest_done.mp3', '休息结束啦，开始下一组吧！');
     };
     triggerVoice();
-    voiceLoopTimer = window.setInterval(triggerVoice, 3500);
+    voiceLoopTimer = window.setInterval(triggerVoice, 3200);
     return;
   }
 
@@ -532,7 +548,52 @@ export function startAlarmLoop(soundId: WorkoutSoundId): void {
   fallbackWebAudio(soundId === 'custom' ? 'marimba' : soundId);
 }
 
-export function playWorkoutCompleteFanfare(soundId: WorkoutSoundId = 'marimba'): void {
+function pickRandom<T>(list: T[]): T {
+  return list[Math.floor(Math.random() * list.length)] ?? list[0];
+}
+
+export function speakCoachCountdownHint(remainingSets: number, nextExerciseName?: string): void {
+  if (nextExerciseName) {
+    playCoachMp3('next_ex.mp3', `休息好啦，准备下一个动作，${nextExerciseName}，深呼吸哦！`);
+    return;
+  }
+  if (remainingSets === 1) {
+    const [file, text] = pickRandom<[string, string]>([
+      ['last1_a.mp3', '加油！还有最后一组，咬牙冲完就拿下啦！'],
+      ['last1_b.mp3', '最后一组咯，拿出最棒的状态，冲呀！'],
+    ]);
+    playCoachMp3(file, text);
+    return;
+  }
+  if (remainingSets === 2) {
+    const [file, text] = pickRandom<[string, string]>([
+      ['last2_a.mp3', '加油！只剩最后两组啦，稳住节奏哦！'],
+      ['last2_b.mp3', '还有两组就搞定啦，你可以的！'],
+    ]);
+    playCoachMp3(file, text);
+  }
+}
+
+export function speakCoachExerciseDone(exerciseName: string): void {
+  const [file, text] = pickRandom<[string, string]>([
+    ['ex_done_a.mp3', `太棒啦！${exerciseName}全部完成，你超厉害的！`],
+    ['ex_done_b.mp3', `干得漂亮，${exerciseName}拿下啦，继续保持哦！`],
+  ]);
+  playCoachMp3(file, text);
+}
+
+export function speakCoachWorkoutComplete(): void {
+  const [file, text] = pickRandom<[string, string]>([
+    ['all_done_a.mp3', '哇，你太棒啦！今天的训练全部完成，记得拉伸喝水哦！'],
+    ['all_done_b.mp3', '完美收工！今天的每一滴汗水都算数，自律的你最棒啦！'],
+  ]);
+  playCoachMp3(file, text);
+}
+
+export function playWorkoutCompleteFanfare(
+  soundId: WorkoutSoundId = 'marimba',
+  coachEnabled = true,
+): void {
   stopAlarmLoop();
   const el = getAlarmAudioEl();
   const url = getClipUrl('fanfare');
@@ -552,8 +613,10 @@ export function playWorkoutCompleteFanfare(soundId: WorkoutSoundId = 'marimba'):
   } else {
     fallbackWebAudio('fanfare');
   }
-  if (soundId === 'voice') {
-    speakZh('太棒了，今天训练全部完成');
+  if (coachEnabled || soundId === 'voice') {
+    window.setTimeout(() => {
+      speakCoachWorkoutComplete();
+    }, 350);
   }
 }
 

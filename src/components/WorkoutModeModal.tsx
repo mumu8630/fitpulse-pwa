@@ -25,6 +25,8 @@ import {
   previewWorkoutSound,
   releaseWakeLock,
   setCustomRingtoneBlob,
+  speakCoachCountdownHint,
+  speakCoachExerciseDone,
   startAlarmLoop,
   startBackgroundKeepAlive,
   stopAlarmLoop,
@@ -61,6 +63,7 @@ const SOUND_ENABLED_KEY = 'fitpulse_workout_sound_v1';
 const SOUND_ID_KEY = 'fitpulse_workout_sound_id_v2';
 const TICKS_ENABLED_KEY = 'fitpulse_workout_ticks_v1';
 const BG_KEEPALIVE_KEY = 'fitpulse_workout_bg_keepalive_v1';
+const COACH_VOICE_KEY = 'fitpulse_workout_coach_v1';
 const REST_PRESETS = [30, 45, 60, 90];
 
 function loadSavedRestSeconds(): number {
@@ -114,6 +117,16 @@ function loadSavedBgKeepAlive(): boolean {
   return true;
 }
 
+function loadSavedCoachVoice(): boolean {
+  try {
+    const raw = localStorage.getItem(COACH_VOICE_KEY);
+    if (raw === 'false') return false;
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.ceil(sec));
   const mm = String(Math.floor(s / 60)).padStart(2, '0');
@@ -147,6 +160,7 @@ export function WorkoutModeModal({
   const [soundId, setSoundId] = useState<WorkoutSoundId>(loadSavedSoundId);
   const [ticksEnabled, setTicksEnabled] = useState<boolean>(loadSavedTicksEnabled);
   const [bgKeepAliveEnabled, setBgKeepAliveEnabled] = useState<boolean>(loadSavedBgKeepAlive);
+  const [coachVoiceEnabled, setCoachVoiceEnabled] = useState<boolean>(loadSavedCoachVoice);
   const [customRingtoneName, setCustomRingtoneName] = useState<string | null>(null);
   const [showSoundConfig, setShowSoundConfig] = useState(false);
 
@@ -154,6 +168,7 @@ export function WorkoutModeModal({
   const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
   const restEndAtRef = useRef<number | null>(null);
   const lastTickSecondRef = useRef<number | null>(null);
+  const coachSpokenForRestRef = useRef(false);
   const pendingNextExAfterAlarmRef = useRef<string | null>(null);
   const ringtoneFileInputRef = useRef<HTMLInputElement | null>(null);
   const sessionStartAtRef = useRef<number>(Date.now());
@@ -169,6 +184,8 @@ export function WorkoutModeModal({
   ticksRef.current = ticksEnabled;
   const bgKeepAliveRef = useRef(bgKeepAliveEnabled);
   bgKeepAliveRef.current = bgKeepAliveEnabled;
+  const coachVoiceRef = useRef(coachVoiceEnabled);
+  coachVoiceRef.current = coachVoiceEnabled;
 
   // Hydrate when modal transitions to open
   const prevOpenRef = useRef(false);
@@ -275,6 +292,14 @@ export function WorkoutModeModal({
     }
   }, [bgKeepAliveEnabled]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(COACH_VOICE_KEY, String(coachVoiceEnabled));
+    } catch {
+      // ignore
+    }
+  }, [coachVoiceEnabled]);
+
   // Screen Wake Lock while open
   useEffect(() => {
     if (!open) return;
@@ -309,11 +334,21 @@ export function WorkoutModeModal({
     () => day.exercises.find((e) => e.id === activeExId) ?? day.exercises[0],
     [day.exercises, activeExId],
   );
+  const activeExRef = useRef(activeEx);
+  activeExRef.current = activeEx;
+  const progressRef = useRef(progress);
+  progressRef.current = progress;
+  const nextExObjForTick = nextExIdAfterDone
+    ? day.exercises.find((e) => e.id === nextExIdAfterDone) ?? null
+    : null;
+  const nextExObjRef = useRef(nextExObjForTick);
+  nextExObjRef.current = nextExObjForTick;
 
   const finishRestPhase = useCallback(
     (playSound: boolean) => {
       restEndAtRef.current = null;
       lastTickSecondRef.current = null;
+      coachSpokenForRestRef.current = false;
       setRestRemainingSec(0);
 
       if (playSound && soundRef.current) {
@@ -364,6 +399,20 @@ export function WorkoutModeModal({
         finishRestPhase(true);
       } else {
         setRestRemainingSec(rem);
+        if (rem <= 5.2 && rem > 3.2 && !coachSpokenForRestRef.current) {
+          coachSpokenForRestRef.current = true;
+          if (soundRef.current && coachVoiceRef.current) {
+            if (phase === 'resting_next' && nextExObjRef.current) {
+              speakCoachCountdownHint(0, nextExObjRef.current.name);
+            } else if (activeExRef.current) {
+              const ex = activeExRef.current;
+              const remSets = Math.max(0, ex.targetSets - (progressRef.current[ex.id] ?? 0));
+              if (remSets === 1 || remSets === 2) {
+                speakCoachCountdownHint(remSets);
+              }
+            }
+          }
+        }
         const ceilSec = Math.ceil(rem);
         if (ceilSec <= 3 && ceilSec >= 1 && lastTickSecondRef.current !== ceilSec) {
           lastTickSecondRef.current = ceilSec;
@@ -384,6 +433,7 @@ export function WorkoutModeModal({
     unlockAudioContext();
     const safeSec = Math.max(5, Math.round(durationSec));
     lastTickSecondRef.current = null;
+    coachSpokenForRestRef.current = false;
     restEndAtRef.current = Date.now() + safeSec * 1000;
     setRestTotalSec(safeSec);
     setRestRemainingSec(safeSec);
@@ -439,12 +489,15 @@ export function WorkoutModeModal({
     onProgressChange(res.nextProgress);
 
     if (res.isAllCompleted) {
-      if (soundEnabled) playWorkoutCompleteFanfare(soundIdRef.current);
+      if (soundEnabled) playWorkoutCompleteFanfare(soundIdRef.current, coachVoiceEnabled);
       setPhase('summary');
       return;
     }
 
     if (res.isLastSetOfExercise) {
+      if (soundEnabled && coachVoiceEnabled) {
+        speakCoachExerciseDone(activeEx.name);
+      }
       setNextExIdAfterDone(res.nextUnfinishedExerciseId);
       setPhase('exercise_done');
       return;
@@ -571,7 +624,23 @@ export function WorkoutModeModal({
                   {soundEnabled ? '开' : '静音'}
                 </button>
               </div>
-              <div className="flex items-center gap-1.5">
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockAudioContext();
+                    const next = !coachVoiceEnabled;
+                    setCoachVoiceEnabled(next);
+                    if (next) speakCoachCountdownHint(1);
+                  }}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    coachVoiceEnabled && soundEnabled
+                      ? 'bg-white/15 text-[#24C789]'
+                      : 'bg-white/6 text-white/45'
+                  }`}
+                >
+                  语音鼓励 {coachVoiceEnabled ? '开' : '关'}
+                </button>
                 <button
                   type="button"
                   onClick={() => {
