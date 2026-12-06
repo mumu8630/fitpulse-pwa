@@ -1,5 +1,13 @@
 import Dexie, { type Table } from 'dexie';
-import type { CustomExercise, UserProfile, WeightLog, WorkoutItem, WorkoutLog, WorkoutPlan } from './types';
+import type {
+  CustomExercise,
+  CustomRingtone,
+  UserProfile,
+  WeightLog,
+  WorkoutItem,
+  WorkoutLog,
+  WorkoutPlan,
+} from './types';
 
 export class FitPulseDB extends Dexie {
   workouts!: Table<WorkoutLog, string>;
@@ -7,6 +15,7 @@ export class FitPulseDB extends Dexie {
   profile!: Table<UserProfile, string>;
   customExercises!: Table<CustomExercise, string>;
   plans!: Table<WorkoutPlan, string>;
+  ringtones!: Table<CustomRingtone, string>;
 
   constructor() {
     super('fitpulse_db');
@@ -22,6 +31,14 @@ export class FitPulseDB extends Dexie {
       profile: 'id',
       customExercises: 'id, name',
       plans: 'id',
+    });
+    this.version(3).stores({
+      workouts: 'id, date, timestamp, source',
+      weights: 'date, updatedAt, source',
+      profile: 'id',
+      customExercises: 'id, name',
+      plans: 'id',
+      ringtones: 'id',
     });
   }
 }
@@ -452,4 +469,26 @@ export async function loadDemoData(): Promise<void> {
     await db.workouts.bulkPut(demoWorkouts);
     await db.weights.bulkPut(demoWeights);
   });
+}
+
+const DEFAULT_RINGTONE_ID = 'default_ringtone';
+
+export async function saveCustomRingtone(file: File): Promise<CustomRingtone> {
+  const record: CustomRingtone = {
+    id: DEFAULT_RINGTONE_ID,
+    name: file.name,
+    mimeType: file.type || 'audio/mpeg',
+    blob: file,
+    updatedAt: Date.now(),
+  };
+  await db.ringtones.put(record);
+  return record;
+}
+
+export async function getCustomRingtone(): Promise<CustomRingtone | null> {
+  return (await db.ringtones.get(DEFAULT_RINGTONE_ID)) ?? null;
+}
+
+export async function deleteCustomRingtone(): Promise<void> {
+  await db.ringtones.delete(DEFAULT_RINGTONE_ID);
 }

@@ -1,25 +1,36 @@
 import {
   ArrowRight,
+  BellRing,
   Check,
   Flame,
+  Music,
   RotateCcw,
   SkipForward,
   Timer,
+  Trash2,
   Trophy,
+  Upload,
   Volume2,
   VolumeX,
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { deleteCustomRingtone, getCustomRingtone, saveCustomRingtone } from '../db/database';
 import type { SplitDayPlan, UserProfile } from '../db/types';
 import { buildCheckinSummary, resolvePlanExerciseWeight } from '../engine/planParser';
 import {
   acquireWakeLock,
   playCountdownTick,
-  playRestDoneChime,
   playWorkoutCompleteFanfare,
+  previewWorkoutSound,
   releaseWakeLock,
+  setCustomRingtoneBlob,
+  startAlarmLoop,
+  startBackgroundKeepAlive,
+  stopAlarmLoop,
+  stopBackgroundKeepAlive,
   unlockAudioContext,
+  updateBackgroundKeepAliveMeta,
   WORKOUT_SOUND_OPTIONS,
   type WorkoutSoundId,
 } from '../engine/workoutAudio';
@@ -43,12 +54,13 @@ interface WorkoutModeModalProps {
   onClose: () => void;
 }
 
-type ModalPhase = 'ready' | 'resting' | 'exercise_done' | 'resting_next' | 'summary';
+type ModalPhase = 'ready' | 'resting' | 'alarming' | 'exercise_done' | 'resting_next' | 'summary';
 
 const REST_SECONDS_KEY = 'fitpulse_rest_seconds_v1';
 const SOUND_ENABLED_KEY = 'fitpulse_workout_sound_v1';
-const SOUND_ID_KEY = 'fitpulse_workout_sound_id_v1';
+const SOUND_ID_KEY = 'fitpulse_workout_sound_id_v2';
 const TICKS_ENABLED_KEY = 'fitpulse_workout_ticks_v1';
+const BG_KEEPALIVE_KEY = 'fitpulse_workout_bg_keepalive_v1';
 const REST_PRESETS = [30, 45, 60, 90];
 
 function loadSavedRestSeconds(): number {
@@ -75,16 +87,26 @@ function loadSavedSoundEnabled(): boolean {
 function loadSavedSoundId(): WorkoutSoundId {
   try {
     const raw = localStorage.getItem(SOUND_ID_KEY) as WorkoutSoundId | null;
-    if (raw && WORKOUT_SOUND_OPTIONS.some((o) => o.id === raw)) return raw;
+    if (raw === 'custom' || (raw && WORKOUT_SOUND_OPTIONS.some((o) => o.id === raw))) return raw;
   } catch {
     // ignore
   }
-  return 'bell';
+  return 'marimba';
 }
 
 function loadSavedTicksEnabled(): boolean {
   try {
     const raw = localStorage.getItem(TICKS_ENABLED_KEY);
+    if (raw === 'false') return false;
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
+function loadSavedBgKeepAlive(): boolean {
+  try {
+    const raw = localStorage.getItem(BG_KEEPALIVE_KEY);
     if (raw === 'false') return false;
   } catch {
     // ignore
@@ -124,12 +146,16 @@ export function WorkoutModeModal({
   const [soundEnabled, setSoundEnabled] = useState<boolean>(loadSavedSoundEnabled);
   const [soundId, setSoundId] = useState<WorkoutSoundId>(loadSavedSoundId);
   const [ticksEnabled, setTicksEnabled] = useState<boolean>(loadSavedTicksEnabled);
+  const [bgKeepAliveEnabled, setBgKeepAliveEnabled] = useState<boolean>(loadSavedBgKeepAlive);
+  const [customRingtoneName, setCustomRingtoneName] = useState<string | null>(null);
   const [showSoundConfig, setShowSoundConfig] = useState(false);
 
   const [restTotalSec, setRestTotalSec] = useState<number>(60);
   const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
   const restEndAtRef = useRef<number | null>(null);
   const lastTickSecondRef = useRef<number | null>(null);
+  const pendingNextExAfterAlarmRef = useRef<string | null>(null);
+  const ringtoneFileInputRef = useRef<HTMLInputElement | null>(null);
   const sessionStartAtRef = useRef<number>(Date.now());
   const baseElapsedSecRef = useRef<number>(initialElapsedSec);
   const [elapsedSec, setElapsedSec] = useState<number>(initialElapsedSec);
@@ -141,6 +167,8 @@ export function WorkoutModeModal({
   soundIdRef.current = soundId;
   const ticksRef = useRef(ticksEnabled);
   ticksRef.current = ticksEnabled;
+  const bgKeepAliveRef = useRef(bgKeepAliveEnabled);
+  bgKeepAliveRef.current = bgKeepAliveEnabled;
 
   // Hydrate when modal transitions to open
   const prevOpenRef = useRef(false);
@@ -163,9 +191,35 @@ export function WorkoutModeModal({
       setShowRestConfig(false);
       setShowSoundConfig(false);
       lastTickSecondRef.current = null;
+      pendingNextExAfterAlarmRef.current = null;
+      stopAlarmLoop();
+      stopBackgroundKeepAlive();
+      void getCustomRingtone().then((rt) => {
+        if (rt?.blob) {
+          setCustomRingtoneBlob(rt.blob);
+          setCustomRingtoneName(rt.name);
+        } else {
+          setCustomRingtoneBlob(null);
+          setCustomRingtoneName(null);
+          if (soundIdRef.current === 'custom') {
+            setSoundId('marimba');
+          }
+        }
+      });
     }
     prevOpenRef.current = open;
   }, [open, day, initialProgress, initialElapsedSec]);
+
+  useEffect(() => {
+    if (!open) {
+      stopAlarmLoop();
+      stopBackgroundKeepAlive();
+    }
+    return () => {
+      stopAlarmLoop();
+      stopBackgroundKeepAlive();
+    };
+  }, [open]);
 
   // Live total workout elapsed timer (training + rest)
   useEffect(() => {
@@ -213,6 +267,14 @@ export function WorkoutModeModal({
     }
   }, [ticksEnabled]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(BG_KEEPALIVE_KEY, String(bgKeepAliveEnabled));
+    } catch {
+      // ignore
+    }
+  }, [bgKeepAliveEnabled]);
+
   // Screen Wake Lock while open
   useEffect(() => {
     if (!open) return;
@@ -243,14 +305,32 @@ export function WorkoutModeModal({
     };
   }, [open]);
 
+  const activeEx = useMemo(
+    () => day.exercises.find((e) => e.id === activeExId) ?? day.exercises[0],
+    [day.exercises, activeExId],
+  );
+
   const finishRestPhase = useCallback(
     (playSound: boolean) => {
       restEndAtRef.current = null;
       lastTickSecondRef.current = null;
       setRestRemainingSec(0);
+
       if (playSound && soundRef.current) {
-        playRestDoneChime(soundIdRef.current);
+        if (phase === 'resting_next') {
+          pendingNextExAfterAlarmRef.current = nextExIdAfterDone;
+          setNextExIdAfterDone(null);
+        } else {
+          pendingNextExAfterAlarmRef.current = null;
+        }
+        startAlarmLoop(soundIdRef.current);
+        updateBackgroundKeepAliveMeta('🔔 休息结束！', `${activeEx?.name ?? '下一组'} 开始训练`);
+        setPhase('alarming');
+        return;
       }
+
+      stopAlarmLoop();
+      stopBackgroundKeepAlive();
       if (phase === 'resting_next') {
         if (nextExIdAfterDone) {
           setActiveExId(nextExIdAfterDone);
@@ -259,8 +339,18 @@ export function WorkoutModeModal({
       }
       setPhase('ready');
     },
-    [nextExIdAfterDone, phase],
+    [nextExIdAfterDone, phase, activeEx?.name],
   );
+
+  const handleStopAlarmAndResume = () => {
+    stopAlarmLoop();
+    stopBackgroundKeepAlive();
+    if (pendingNextExAfterAlarmRef.current) {
+      setActiveExId(pendingNextExAfterAlarmRef.current);
+      pendingNextExAfterAlarmRef.current = null;
+    }
+    setPhase('ready');
+  };
 
   // Timestamp-based countdown interval
   useEffect(() => {
@@ -290,12 +380,17 @@ export function WorkoutModeModal({
   }, [open, phase, finishRestPhase]);
 
   const startRest = (targetPhase: 'resting' | 'resting_next', durationSec: number) => {
+    stopAlarmLoop();
+    unlockAudioContext();
     const safeSec = Math.max(5, Math.round(durationSec));
     lastTickSecondRef.current = null;
     restEndAtRef.current = Date.now() + safeSec * 1000;
     setRestTotalSec(safeSec);
     setRestRemainingSec(safeSec);
     setPhase(targetPhase);
+    if (bgKeepAliveRef.current) {
+      startBackgroundKeepAlive('组间休息倒计时', `${activeEx?.name ?? '训练中'} · 准备下一组`);
+    }
   };
 
   const adjustRest = (deltaSec: number) => {
@@ -308,11 +403,6 @@ export function WorkoutModeModal({
     setRestRemainingSec(newRem);
     if (newRem > restTotalSec) setRestTotalSec(Math.ceil(newRem));
   };
-
-  const activeEx = useMemo(
-    () => day.exercises.find((e) => e.id === activeExId) ?? day.exercises[0],
-    [day.exercises, activeExId],
-  );
 
   const activeRestSec = activeEx?.restSeconds ?? defaultRestSeconds;
 
@@ -370,7 +460,10 @@ export function WorkoutModeModal({
   };
 
   const handleSelectExercise = (exId: string) => {
+    stopAlarmLoop();
+    stopBackgroundKeepAlive();
     restEndAtRef.current = null;
+    pendingNextExAfterAlarmRef.current = null;
     setNextExIdAfterDone(null);
     setActiveExId(exId);
     setPhase('ready');
@@ -393,6 +486,8 @@ export function WorkoutModeModal({
   const elapsedMin = Math.max(1, Math.round(elapsedSec / 60));
 
   const handleExit = () => {
+    stopAlarmLoop();
+    stopBackgroundKeepAlive();
     const latestSec =
       baseElapsedSecRef.current +
       Math.max(0, Math.floor((Date.now() - sessionStartAtRef.current) / 1000));
@@ -459,36 +554,53 @@ export function WorkoutModeModal({
         {/* Sound Preset Config Popover */}
         {showSoundConfig && (
           <div className="mx-5 mt-1 rounded-2xl bg-[#181B24] border border-white/10 p-3 space-y-2.5">
-            <div className="flex items-center justify-between gap-2 text-xs">
-              <div className="flex items-center gap-2">
-                <span className="text-white/85 font-medium">倒计时提示音</span>
+            <div className="flex items-center justify-between gap-1.5 flex-wrap text-xs">
+              <div className="flex items-center gap-1.5">
+                <span className="text-white/85 font-medium">铃声</span>
                 <button
                   type="button"
                   onClick={() => {
                     unlockAudioContext();
+                    if (soundEnabled) stopAlarmLoop();
                     setSoundEnabled((v) => !v);
                   }}
                   className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
                     soundEnabled ? 'bg-[#24C789] text-[#0F1117]' : 'bg-white/10 text-white/50'
                   }`}
                 >
-                  {soundEnabled ? '已开启' : '已静音'}
+                  {soundEnabled ? '开' : '静音'}
                 </button>
               </div>
-              <button
-                type="button"
-                onClick={() => {
-                  unlockAudioContext();
-                  setTicksEnabled((v) => !v);
-                }}
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
-                  ticksEnabled && soundEnabled
-                    ? 'bg-white/15 text-[#24C789]'
-                    : 'bg-white/6 text-white/45'
-                }`}
-              >
-                3-2-1 滴声 {ticksEnabled ? '开' : '关'}
-              </button>
+              <div className="flex items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockAudioContext();
+                    setTicksEnabled((v) => !v);
+                  }}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    ticksEnabled && soundEnabled
+                      ? 'bg-white/15 text-[#24C789]'
+                      : 'bg-white/6 text-white/45'
+                  }`}
+                >
+                  3-2-1 {ticksEnabled ? '开' : '关'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockAudioContext();
+                    setBgKeepAliveEnabled((v) => !v);
+                  }}
+                  className={`rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                    bgKeepAliveEnabled
+                      ? 'bg-white/15 text-[#24C789]'
+                      : 'bg-white/6 text-white/45'
+                  }`}
+                >
+                  后台保活 {bgKeepAliveEnabled ? '开' : '关'}
+                </button>
+              </div>
             </div>
 
             <div className="grid grid-cols-3 gap-1.5">
@@ -502,7 +614,7 @@ export function WorkoutModeModal({
                       unlockAudioContext();
                       setSoundEnabled(true);
                       setSoundId(opt.id);
-                      playRestDoneChime(opt.id);
+                      previewWorkoutSound(opt.id);
                     }}
                     className={`rounded-xl px-2 py-2 text-left transition-all ${
                       active
@@ -523,11 +635,88 @@ export function WorkoutModeModal({
               })}
               <button
                 type="button"
-                onClick={() => setShowSoundConfig(false)}
+                onClick={() => {
+                  stopAlarmLoop();
+                  setShowSoundConfig(false);
+                }}
                 className="rounded-xl px-2 py-2 bg-white/12 text-xs font-medium text-white/85 flex items-center justify-center"
               >
                 完成
               </button>
+            </div>
+
+            {/* Custom Ringtone Upload Row */}
+            <div className="pt-1 border-t border-white/10 flex items-center gap-2">
+              <input
+                ref={ringtoneFileInputRef}
+                type="file"
+                accept="audio/*"
+                className="hidden"
+                onChange={async (e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  if (!file) return;
+                  unlockAudioContext();
+                  const saved = await saveCustomRingtone(file);
+                  setCustomRingtoneBlob(saved.blob);
+                  setCustomRingtoneName(saved.name);
+                  setSoundEnabled(true);
+                  setSoundId('custom');
+                  previewWorkoutSound('custom');
+                }}
+              />
+
+              {customRingtoneName ? (
+                <div className="flex-1 flex items-center gap-1.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      unlockAudioContext();
+                      setSoundEnabled(true);
+                      setSoundId('custom');
+                      previewWorkoutSound('custom');
+                    }}
+                    className={`flex-1 min-w-0 rounded-xl px-2.5 py-2 text-left flex items-center gap-1.5 transition-all ${
+                      soundEnabled && soundId === 'custom'
+                        ? 'bg-[#24C789] text-[#0F1117]'
+                        : 'bg-white/8 text-white/80 hover:bg-white/12'
+                    }`}
+                  >
+                    <Music className="w-3.5 h-3.5 shrink-0" />
+                    <span className="text-xs font-semibold truncate">{customRingtoneName}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => ringtoneFileInputRef.current?.click()}
+                    className="rounded-xl bg-white/8 hover:bg-white/15 px-2.5 py-2 text-[11px] text-white/75 shrink-0"
+                  >
+                    换一首
+                  </button>
+                  <button
+                    type="button"
+                    aria-label="删除自定义铃声"
+                    onClick={async () => {
+                      stopAlarmLoop();
+                      await deleteCustomRingtone();
+                      setCustomRingtoneBlob(null);
+                      setCustomRingtoneName(null);
+                      if (soundId === 'custom') setSoundId('marimba');
+                    }}
+                    className="rounded-xl bg-white/8 hover:bg-rose-500/20 p-2 text-white/50 hover:text-rose-300 shrink-0"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                  </button>
+                </div>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => ringtoneFileInputRef.current?.click()}
+                  className="w-full rounded-xl border border-dashed border-white/20 hover:border-[#24C789] py-2 px-3 text-xs font-medium text-white/75 hover:text-white inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <Upload className="w-3.5 h-3.5 text-[#24C789]" />
+                  <span>上传本地铃声 / 音乐（MP3 / M4A / WAV）</span>
+                </button>
+              )}
             </div>
           </div>
         )}
@@ -738,6 +927,33 @@ export function WorkoutModeModal({
                 </button>
               </div>
             )}
+          </div>
+        )}
+
+        {phase === 'alarming' && (
+          <div className="w-full max-w-sm flex flex-col items-center text-center">
+            <h2 className="text-3xl font-bold tracking-tight text-white">
+              {pendingNextExAfterAlarmRef.current
+                ? day.exercises.find((e) => e.id === pendingNextExAfterAlarmRef.current)?.name ?? activeEx.name
+                : activeEx.name}
+            </h2>
+            <p className="mt-1.5 text-sm text-[#EF5335] font-semibold">休息结束</p>
+
+            <div className="relative w-60 h-60 my-8 flex items-center justify-center">
+              <div className="absolute inset-2 rounded-full bg-[#EF5335]/20 animate-ping" />
+              <button
+                type="button"
+                onClick={handleStopAlarmAndResume}
+                className="relative w-48 h-48 rounded-full bg-[#EF5335] hover:bg-[#e1472a] text-white shadow-[0_0_55px_rgba(239,83,53,0.5)] flex flex-col items-center justify-center gap-2 active:scale-95 transition-transform"
+              >
+                <BellRing className="w-9 h-9 animate-bounce" />
+                <span className="text-4xl font-extrabold tracking-wider leading-none select-none">
+                  开练
+                </span>
+              </button>
+            </div>
+
+            <p className="text-xs text-white/45">点击停铃并进入下一组</p>
           </div>
         )}
 

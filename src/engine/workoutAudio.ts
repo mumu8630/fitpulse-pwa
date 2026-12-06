@@ -1,25 +1,33 @@
-export type WorkoutSoundId = 'bell' | 'boxing' | 'whistle' | 'beep' | 'voice';
+export type WorkoutSoundId = 'marimba' | 'piano' | 'radar' | 'chime' | 'voice' | 'custom';
 
 export interface WorkoutSoundOption {
-  id: WorkoutSoundId;
+  id: Exclude<WorkoutSoundId, 'custom'>;
   label: string;
   desc: string;
 }
 
 export const WORKOUT_SOUND_OPTIONS: WorkoutSoundOption[] = [
-  { id: 'bell', label: '清脆叮咚', desc: '双音铃声' },
-  { id: 'boxing', label: '拳击铃', desc: '洪亮金属钟' },
-  { id: 'whistle', label: '教练哨', desc: '短促哨音' },
-  { id: 'beep', label: '滴滴三连', desc: '电子提示音' },
-  { id: 'voice', label: '语音播报', desc: '休息结束' },
+  { id: 'marimba', label: '马林巴', desc: '苹果风木琴' },
+  { id: 'piano', label: '温暖钢琴', desc: '柔和和弦' },
+  { id: 'radar', label: '雷达唤醒', desc: '闹钟节奏' },
+  { id: 'chime', label: '水晶风铃', desc: '清透悦耳' },
+  { id: 'voice', label: '语音提醒', desc: '中文播报' },
 ];
 
-type SoundClipKey = 'silent' | 'tick' | 'bell' | 'boxing' | 'whistle' | 'beep' | 'fanfare';
+type SynthClipKey = 'silent_loop' | 'tick' | 'marimba' | 'piano' | 'radar' | 'chime' | 'fanfare';
 
 const SAMPLE_RATE = 22050;
-const clipUrlCache = new Map<SoundClipKey, string>();
-let sharedAudioEl: HTMLAudioElement | null = null;
+const clipUrlCache = new Map<SynthClipKey, string>();
+
+let alarmAudioEl: HTMLAudioElement | null = null;
+let keepAliveAudioEl: HTMLAudioElement | null = null;
+let tickAudioEl: HTMLAudioElement | null = null;
 let sharedAudioCtx: AudioContext | null = null;
+
+let customRingtoneUrl: string | null = null;
+let voiceLoopTimer: number | null = null;
+let vibrateLoopTimer: number | null = null;
+let previewStopTimer: number | null = null;
 
 function getAudioContext(): AudioContext | null {
   if (typeof window === 'undefined') return null;
@@ -35,14 +43,27 @@ function getAudioContext(): AudioContext | null {
   return sharedAudioCtx;
 }
 
-function getSharedAudioEl(): HTMLAudioElement | null {
+function createAudioEl(): HTMLAudioElement | null {
   if (typeof window === 'undefined' || typeof Audio === 'undefined') return null;
-  if (!sharedAudioEl) {
-    sharedAudioEl = new Audio();
-    sharedAudioEl.preload = 'auto';
-    sharedAudioEl.setAttribute('playsinline', 'true');
-  }
-  return sharedAudioEl;
+  const el = new Audio();
+  el.preload = 'auto';
+  el.setAttribute('playsinline', 'true');
+  return el;
+}
+
+function getAlarmAudioEl(): HTMLAudioElement | null {
+  if (!alarmAudioEl) alarmAudioEl = createAudioEl();
+  return alarmAudioEl;
+}
+
+function getKeepAliveAudioEl(): HTMLAudioElement | null {
+  if (!keepAliveAudioEl) keepAliveAudioEl = createAudioEl();
+  return keepAliveAudioEl;
+}
+
+function getTickAudioEl(): HTMLAudioElement | null {
+  if (!tickAudioEl) tickAudioEl = createAudioEl();
+  return tickAudioEl;
 }
 
 function encodeWavUrl(samples: Float32Array): string {
@@ -60,9 +81,9 @@ function encodeWavUrl(samples: Float32Array): string {
   view.setUint32(4, 36 + numSamples * 2, true);
   writeStr(8, 'WAVE');
   writeStr(12, 'fmt ');
-  view.setUint32(16, 16, true); // PCM chunk size
-  view.setUint16(20, 1, true); // PCM format
-  view.setUint16(22, 1, true); // mono
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
   view.setUint32(24, SAMPLE_RATE, true);
   view.setUint32(28, SAMPLE_RATE * 2, true);
   view.setUint16(32, 2, true);
@@ -72,7 +93,7 @@ function encodeWavUrl(samples: Float32Array): string {
 
   let offset = 44;
   for (let i = 0; i < numSamples; i++) {
-    const clamped = Math.max(-1, Math.min(1, samples[i]));
+    const clamped = Math.max(-0.98, Math.min(0.98, samples[i]));
     view.setInt16(offset, clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff, true);
     offset += 2;
   }
@@ -80,85 +101,123 @@ function encodeWavUrl(samples: Float32Array): string {
   return URL.createObjectURL(new Blob([buffer], { type: 'audio/wav' }));
 }
 
-function addTone(
+function addWarmNote(
   buf: Float32Array,
   startSec: number,
   durSec: number,
   freq: number,
   amp: number,
-  decayRate = 6,
+  decayRate: number,
+  overtoneWeight = 0.25,
 ) {
   const startIdx = Math.max(0, Math.floor(startSec * SAMPLE_RATE));
   const endIdx = Math.min(buf.length, Math.floor((startSec + durSec) * SAMPLE_RATE));
-  const attackSamples = Math.max(1, Math.floor(0.012 * SAMPLE_RATE));
+  const attackSamples = Math.max(1, Math.floor(0.01 * SAMPLE_RATE));
   for (let i = startIdx; i < endIdx; i++) {
     const t = (i - startIdx) / SAMPLE_RATE;
     const attack = Math.min(1, (i - startIdx) / attackSamples);
-    const env = attack * Math.exp(-decayRate * t);
-    buf[i] += Math.sin(2 * Math.PI * freq * t) * amp * env;
+    const tailFade = Math.min(1, (durSec - t) / 0.03);
+    const env = attack * Math.max(0, tailFade) * Math.exp(-decayRate * t);
+    const body = Math.sin(2 * Math.PI * freq * t);
+    const overtone = Math.sin(2 * Math.PI * freq * 2 * t) * overtoneWeight * Math.exp(-decayRate * 1.4 * t);
+    const mallet = Math.sin(2 * Math.PI * freq * 4 * t) * 0.1 * Math.exp(-35 * t);
+    buf[i] += (body + overtone + mallet) * amp * env;
   }
 }
 
-function synthesizeClip(key: SoundClipKey): Float32Array {
-  if (key === 'silent') {
-    return new Float32Array(Math.floor(0.05 * SAMPLE_RATE));
+function synthesizeClip(key: SynthClipKey): Float32Array {
+  if (key === 'silent_loop') {
+    // Ultra-quiet 2-second loop so Media Session stays alive without audible noise
+    const buf = new Float32Array(Math.floor(2.0 * SAMPLE_RATE));
+    buf[0] = 0.0002;
+    return buf;
   }
+
   if (key === 'tick') {
     const buf = new Float32Array(Math.floor(0.09 * SAMPLE_RATE));
-    addTone(buf, 0, 0.085, 1050, 0.55, 18);
+    addWarmNote(buf, 0, 0.08, 880, 0.35, 22, 0.15);
     return buf;
   }
-  if (key === 'bell') {
-    const buf = new Float32Array(Math.floor(0.8 * SAMPLE_RATE));
-    addTone(buf, 0, 0.3, 660, 0.55, 7);
-    addTone(buf, 0, 0.25, 1320, 0.22, 10);
-    addTone(buf, 0.16, 0.58, 880, 0.65, 5);
-    addTone(buf, 0.16, 0.45, 1760, 0.25, 8);
-    return buf;
-  }
-  if (key === 'boxing') {
-    const buf = new Float32Array(Math.floor(1.15 * SAMPLE_RATE));
-    addTone(buf, 0, 1.1, 820, 0.55, 3.2);
-    addTone(buf, 0, 0.9, 1240, 0.35, 4.2);
-    addTone(buf, 0, 0.7, 1680, 0.25, 5.5);
-    addTone(buf, 0, 0.55, 2110, 0.18, 7.0);
-    return buf;
-  }
-  if (key === 'whistle') {
-    const buf = new Float32Array(Math.floor(0.68 * SAMPLE_RATE));
-    const bursts: Array<[number, number]> = [
-      [0, 0.24],
-      [0.3, 0.34],
+
+  if (key === 'marimba') {
+    // Cheerful Apple-style marimba arpeggio (~2.1s)
+    const buf = new Float32Array(Math.floor(2.1 * SAMPLE_RATE));
+    const notes: Array<[number, number]> = [
+      [0.0, 523.25], // C5
+      [0.14, 659.25], // E5
+      [0.28, 783.99], // G5
+      [0.42, 1046.5], // C6
+      [0.64, 783.99], // G5
+      [0.78, 659.25], // E5
+      [0.92, 783.99], // G5
+      [1.08, 1046.5], // C6
     ];
-    for (const [startSec, durSec] of bursts) {
-      const sIdx = Math.floor(startSec * SAMPLE_RATE);
-      const eIdx = Math.min(buf.length, Math.floor((startSec + durSec) * SAMPLE_RATE));
-      for (let i = sIdx; i < eIdx; i++) {
-        const t = (i - sIdx) / SAMPLE_RATE;
-        const env = Math.min(1, t / 0.015) * Math.min(1, (durSec - t) / 0.025);
-        const f = 2500 + 220 * Math.sin(2 * Math.PI * 36 * t);
-        buf[i] += Math.sin(2 * Math.PI * f * t) * 0.65 * Math.max(0, env);
-      }
+    for (const [t, f] of notes) {
+      addWarmNote(buf, t, 0.55, f, 0.42, 6.5, 0.18);
     }
     return buf;
   }
-  if (key === 'beep') {
-    const buf = new Float32Array(Math.floor(0.75 * SAMPLE_RATE));
-    addTone(buf, 0, 0.13, 880, 0.65, 10);
-    addTone(buf, 0.18, 0.13, 880, 0.65, 10);
-    addTone(buf, 0.36, 0.32, 1320, 0.75, 6);
+
+  if (key === 'piano') {
+    // Warm electric piano chord progression (~2.4s)
+    const buf = new Float32Array(Math.floor(2.4 * SAMPLE_RATE));
+    const chords: Array<[number, number[]]> = [
+      [0.0, [349.23, 440.0, 523.25, 659.25]], // Fmaj7
+      [0.65, [392.0, 493.88, 587.33, 659.25]], // G6
+      [1.25, [523.25, 659.25, 783.99, 987.77]], // Cmaj7
+    ];
+    for (const [t, freqs] of chords) {
+      freqs.forEach((f, idx) => {
+        addWarmNote(buf, t + idx * 0.025, 0.95, f, 0.22, 3.2, 0.22);
+      });
+    }
     return buf;
   }
+
+  if (key === 'radar') {
+    // Classic 4-pulse radar alarm pattern (~1.8s)
+    const buf = new Float32Array(Math.floor(1.8 * SAMPLE_RATE));
+    const pulses: Array<[number, number]> = [
+      [0.0, 1046.5],
+      [0.18, 783.99],
+      [0.36, 1046.5],
+      [0.54, 1318.5],
+      [0.92, 1046.5],
+      [1.1, 783.99],
+    ];
+    for (const [t, f] of pulses) {
+      addWarmNote(buf, t, 0.16, f, 0.45, 7.5, 0.3);
+    }
+    return buf;
+  }
+
+  if (key === 'chime') {
+    // Airy wind-chime shimmer (~2.2s)
+    const buf = new Float32Array(Math.floor(2.2 * SAMPLE_RATE));
+    const notes: Array<[number, number]> = [
+      [0.0, 659.25], // E5
+      [0.12, 987.77], // B5
+      [0.24, 1318.5], // E6
+      [0.36, 1661.2], // G#6
+      [0.75, 1318.5], // E6
+      [0.95, 1975.5], // B6
+    ];
+    for (const [t, f] of notes) {
+      addWarmNote(buf, t, 0.9, f, 0.28, 3.8, 0.15);
+    }
+    return buf;
+  }
+
   // fanfare
-  const buf = new Float32Array(Math.floor(0.95 * SAMPLE_RATE));
-  addTone(buf, 0, 0.25, 523.25, 0.5, 6);
-  addTone(buf, 0.12, 0.28, 659.25, 0.55, 6);
-  addTone(buf, 0.24, 0.65, 783.99, 0.6, 4.2);
-  addTone(buf, 0.24, 0.65, 1046.5, 0.3, 4.5);
+  const buf = new Float32Array(Math.floor(1.1 * SAMPLE_RATE));
+  addWarmNote(buf, 0.0, 0.35, 523.25, 0.4, 5.0, 0.2);
+  addWarmNote(buf, 0.13, 0.35, 659.25, 0.42, 5.0, 0.2);
+  addWarmNote(buf, 0.26, 0.75, 783.99, 0.45, 3.5, 0.22);
+  addWarmNote(buf, 0.26, 0.75, 1046.5, 0.25, 3.8, 0.15);
   return buf;
 }
 
-function getClipUrl(key: SoundClipKey): string | null {
+function getClipUrl(key: SynthClipKey): string | null {
   if (typeof URL === 'undefined' || typeof Blob === 'undefined') return null;
   const cached = clipUrlCache.get(key);
   if (cached) return cached;
@@ -167,7 +226,34 @@ function getClipUrl(key: SoundClipKey): string | null {
   return url;
 }
 
-function fallbackWebAudio(key: SoundClipKey): void {
+export function setCustomRingtoneBlob(blob: Blob | null): void {
+  if (customRingtoneUrl) {
+    try {
+      URL.revokeObjectURL(customRingtoneUrl);
+    } catch {
+      // ignore
+    }
+    customRingtoneUrl = null;
+  }
+  if (blob && typeof URL !== 'undefined') {
+    customRingtoneUrl = URL.createObjectURL(blob);
+  }
+}
+
+export function hasCustomRingtone(): boolean {
+  return customRingtoneUrl !== null;
+}
+
+function resolveAlarmUrl(soundId: WorkoutSoundId): string | null {
+  if (soundId === 'custom' && customRingtoneUrl) {
+    return customRingtoneUrl;
+  }
+  const key: SynthClipKey =
+    soundId === 'custom' || soundId === 'voice' ? 'marimba' : soundId;
+  return getClipUrl(key);
+}
+
+function fallbackWebAudio(key: SynthClipKey): void {
   try {
     const ctx = getAudioContext();
     if (!ctx) return;
@@ -186,26 +272,6 @@ function fallbackWebAudio(key: SoundClipKey): void {
   }
 }
 
-function playCachedClip(key: SoundClipKey): void {
-  const el = getSharedAudioEl();
-  const url = getClipUrl(key);
-  if (el && url) {
-    try {
-      el.src = url;
-      el.currentTime = 0;
-      el.volume = 1;
-      const promise = el.play();
-      if (promise && typeof promise.catch === 'function') {
-        promise.catch(() => fallbackWebAudio(key));
-      }
-      return;
-    } catch {
-      // fall through
-    }
-  }
-  fallbackWebAudio(key);
-}
-
 function speakZh(text: string): void {
   try {
     if (typeof window === 'undefined' || !('speechSynthesis' in window)) return;
@@ -216,7 +282,7 @@ function speakZh(text: string): void {
     utter.volume = 1;
     window.speechSynthesis.speak(utter);
   } catch {
-    // ignore speech synthesis errors
+    // ignore
   }
 }
 
@@ -233,49 +299,259 @@ export function unlockAudioContext(): void {
       src.connect(ctx.destination);
       src.start(0);
     }
-    const el = getSharedAudioEl();
-    const silentUrl = getClipUrl('silent');
-    if (el && silentUrl && el.paused) {
-      el.src = silentUrl;
-      el.volume = 0.01;
-      const p = el.play();
-      if (p && typeof p.then === 'function') {
-        p.then(() => {
-          el.pause();
-          el.currentTime = 0;
-        }).catch(() => {
-          // ignore autoplay restriction
-        });
+
+    const silentUrl = getClipUrl('silent_loop');
+    if (silentUrl) {
+      for (const el of [getAlarmAudioEl(), getTickAudioEl()]) {
+        if (el && el.paused && !el.src) {
+          el.src = silentUrl;
+          el.volume = 0.01;
+          const p = el.play();
+          if (p && typeof p.then === 'function') {
+            p.then(() => {
+              el.pause();
+              el.currentTime = 0;
+            }).catch(() => {
+              // ignore
+            });
+          }
+        }
       }
     }
   } catch {
-    // ignore audio unlock errors
+    // ignore
+  }
+}
+
+export function updateBackgroundKeepAliveMeta(title: string, artist: string): void {
+  try {
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator && typeof MediaMetadata !== 'undefined') {
+      navigator.mediaSession.metadata = new MediaMetadata({
+        title,
+        artist,
+        album: '练记 FitPulse',
+      });
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function startBackgroundKeepAlive(title: string, artist: string): void {
+  const el = getKeepAliveAudioEl();
+  const url = getClipUrl('silent_loop');
+  if (el && url) {
+    try {
+      if (el.src !== url) el.src = url;
+      el.loop = true;
+      el.volume = 0.01;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => {
+          // ignore autoplay error
+        });
+      }
+    } catch {
+      // ignore
+    }
+  }
+  updateBackgroundKeepAliveMeta(title, artist);
+  try {
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'playing';
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function stopBackgroundKeepAlive(): void {
+  const el = getKeepAliveAudioEl();
+  if (el) {
+    try {
+      el.pause();
+      el.currentTime = 0;
+    } catch {
+      // ignore
+    }
+  }
+  try {
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'none';
+    }
+  } catch {
+    // ignore
   }
 }
 
 export function playCountdownTick(): void {
-  playCachedClip('tick');
+  const el = getTickAudioEl();
+  const url = getClipUrl('tick');
+  if (el && url) {
+    try {
+      el.loop = false;
+      el.src = url;
+      el.currentTime = 0;
+      el.volume = 0.85;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => fallbackWebAudio('tick'));
+      }
+      return;
+    } catch {
+      // fall through
+    }
+  }
+  fallbackWebAudio('tick');
 }
 
-export function playRestDoneChime(soundId: WorkoutSoundId = 'bell'): void {
+export function stopAlarmLoop(): void {
+  if (voiceLoopTimer !== null) {
+    window.clearInterval(voiceLoopTimer);
+    voiceLoopTimer = null;
+  }
+  if (vibrateLoopTimer !== null) {
+    window.clearInterval(vibrateLoopTimer);
+    vibrateLoopTimer = null;
+  }
+  if (previewStopTimer !== null) {
+    window.clearTimeout(previewStopTimer);
+    previewStopTimer = null;
+  }
+  const el = getAlarmAudioEl();
+  if (el) {
+    try {
+      el.loop = false;
+      el.pause();
+      el.currentTime = 0;
+    } catch {
+      // ignore
+    }
+  }
   try {
+    if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+      window.speechSynthesis.cancel();
+    }
     if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
-      navigator.vibrate([140, 70, 200]);
+      navigator.vibrate(0);
     }
   } catch {
-    // ignore vibration errors
+    // ignore
   }
+}
 
+export function previewWorkoutSound(soundId: WorkoutSoundId): void {
+  stopAlarmLoop();
   if (soundId === 'voice') {
-    playCachedClip('bell');
+    const url = resolveAlarmUrl('marimba');
+    const el = getAlarmAudioEl();
+    if (el && url) {
+      el.loop = false;
+      el.src = url;
+      el.volume = 0.85;
+      void el.play().catch(() => {});
+    }
     speakZh('休息结束，开始下一组');
     return;
   }
-  playCachedClip(soundId);
+
+  const url = resolveAlarmUrl(soundId);
+  const el = getAlarmAudioEl();
+  if (el && url) {
+    try {
+      el.loop = false;
+      el.src = url;
+      el.currentTime = 0;
+      el.volume = 1;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => fallbackWebAudio(soundId === 'custom' ? 'marimba' : soundId));
+      }
+      if (soundId === 'custom') {
+        previewStopTimer = window.setTimeout(() => {
+          stopAlarmLoop();
+        }, 4500);
+      }
+      return;
+    } catch {
+      // fall through
+    }
+  }
+  fallbackWebAudio(soundId === 'custom' ? 'marimba' : soundId);
 }
 
-export function playWorkoutCompleteFanfare(soundId: WorkoutSoundId = 'bell'): void {
-  playCachedClip('fanfare');
+export function startAlarmLoop(soundId: WorkoutSoundId): void {
+  stopAlarmLoop();
+
+  const pulseVibrate = () => {
+    try {
+      if (typeof navigator !== 'undefined' && typeof navigator.vibrate === 'function') {
+        navigator.vibrate([180, 90, 180]);
+      }
+    } catch {
+      // ignore
+    }
+  };
+  pulseVibrate();
+  vibrateLoopTimer = window.setInterval(pulseVibrate, 2200);
+
+  if (soundId === 'voice') {
+    const triggerVoice = () => {
+      const el = getAlarmAudioEl();
+      const url = resolveAlarmUrl('marimba');
+      if (el && url) {
+        el.loop = false;
+        el.src = url;
+        el.volume = 0.8;
+        void el.play().catch(() => fallbackWebAudio('marimba'));
+      }
+      speakZh('休息结束，开始下一组');
+    };
+    triggerVoice();
+    voiceLoopTimer = window.setInterval(triggerVoice, 3500);
+    return;
+  }
+
+  const url = resolveAlarmUrl(soundId);
+  const el = getAlarmAudioEl();
+  if (el && url) {
+    try {
+      el.loop = true;
+      el.src = url;
+      el.currentTime = 0;
+      el.volume = 1;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => fallbackWebAudio(soundId === 'custom' ? 'marimba' : soundId));
+      }
+      return;
+    } catch {
+      // fall through
+    }
+  }
+  fallbackWebAudio(soundId === 'custom' ? 'marimba' : soundId);
+}
+
+export function playWorkoutCompleteFanfare(soundId: WorkoutSoundId = 'marimba'): void {
+  stopAlarmLoop();
+  const el = getAlarmAudioEl();
+  const url = getClipUrl('fanfare');
+  if (el && url) {
+    try {
+      el.loop = false;
+      el.src = url;
+      el.currentTime = 0;
+      el.volume = 1;
+      const p = el.play();
+      if (p && typeof p.catch === 'function') {
+        p.catch(() => fallbackWebAudio('fanfare'));
+      }
+    } catch {
+      fallbackWebAudio('fanfare');
+    }
+  } else {
+    fallbackWebAudio('fanfare');
+  }
   if (soundId === 'voice') {
     speakZh('太棒了，今天训练全部完成');
   }
@@ -296,6 +572,6 @@ export async function releaseWakeLock(sentinel: WakeLockSentinel | null): Promis
       await sentinel.release();
     }
   } catch {
-    // ignore wake lock release errors
+    // ignore
   }
 }

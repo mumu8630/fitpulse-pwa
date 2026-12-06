@@ -130,3 +130,11 @@ export interface CustomExercise {
   loadFactor: number;
   isDurationBased?: boolean;
 }
+
+export interface CustomRingtone {
+  id: string;
+  name: string;
+  mimeType: string;
+  blob: Blob;
+  updatedAt: number;
+}
