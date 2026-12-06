@@ -1,4 +1,5 @@
 import { BookmarkPlus, CheckCircle2, Flame, Trash2 } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import type { MuscleGroup, UserProfile, WorkoutItem } from '../db/types';
 import { calculateItemCalories } from '../engine/calorieCalc';
 
@@ -13,6 +14,15 @@ interface EditableItemCardProps {
 const MUSCLE_GROUPS: MuscleGroup[] = ['胸', '背', '腿', '肩', '手臂', '核心', '全身', '有氧'];
 
 export function EditableItemCard({ item, profile, onChange, onDelete, onSaveCustom }: EditableItemCardProps) {
+  const [kcalDraft, setKcalDraft] = useState<string>(String(item.estimatedKcal));
+  const [kcalFocused, setKcalFocused] = useState(false);
+
+  useEffect(() => {
+    if (!kcalFocused) {
+      setKcalDraft(String(item.estimatedKcal));
+    }
+  }, [item.estimatedKcal, kcalFocused]);
+
   const recalc = (patch: Partial<WorkoutItem>) => {
     const merged: WorkoutItem = { ...item, ...patch };
     if (patch.sets !== undefined || patch.reps !== undefined) {
@@ -193,12 +203,30 @@ export function EditableItemCard({ item, profile, onChange, onDelete, onSaveCust
           <input
             type="number"
             inputMode="numeric"
-            value={item.estimatedKcal}
-            onChange={(e) =>
-              recalc({
-                estimatedKcal: e.target.value ? Math.max(0, Math.round(Number(e.target.value))) : 0,
-              })
-            }
+            value={kcalDraft}
+            onFocus={() => setKcalFocused(true)}
+            onChange={(e) => {
+              const raw = e.target.value;
+              setKcalDraft(raw);
+              if (raw.trim() === '') {
+                recalc({ estimatedKcal: 0 });
+                return;
+              }
+              const parsed = Number(raw);
+              if (Number.isFinite(parsed) && parsed >= 0) {
+                recalc({ estimatedKcal: Math.round(parsed) });
+              }
+            }}
+            onBlur={() => {
+              setKcalFocused(false);
+              const trimmed = kcalDraft.trim();
+              const parsed = Number(trimmed);
+              const safe = trimmed !== '' && Number.isFinite(parsed) && parsed >= 0 ? Math.round(parsed) : 0;
+              setKcalDraft(String(safe));
+              if (safe !== item.estimatedKcal) {
+                recalc({ estimatedKcal: safe });
+              }
+            }}
             className="rounded-xl border border-orange-200 bg-orange-50/50 px-2.5 py-1.5 font-semibold text-orange-700 tabular-nums focus:bg-white focus:border-orange-400 focus:outline-none"
           />
         </label>

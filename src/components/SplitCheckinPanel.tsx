@@ -118,6 +118,7 @@ export function SplitCheckinPanel({
   const [importNote, setImportNote] = useState<string | null>(null);
   const [parsingPlan, setParsingPlan] = useState(false);
   const [draftPlan, setDraftPlan] = useState<WorkoutPlan | null>(null);
+  const [planNumDrafts, setPlanNumDrafts] = useState<Record<string, string>>({});
 
   // Auto-jump to scheduled day whenever date or schedule changes
   useEffect(() => {
@@ -236,12 +237,18 @@ export function SplitCheckinPanel({
     setBurstKey((k) => k + 1);
     const missedDesc = summary.missedSets > 0 ? `（缺 ${summary.missedSets} 组）` : '（全部完成）';
     const recordedSec = elapsedSecByDay[activeDay.id] ?? 0;
+    const preservedDurationMin =
+      recordedSec > 0
+        ? Math.max(1, Math.round(recordedSec / 60))
+        : editingCheckin
+          ? todaySplitLog?.durationMin
+          : undefined;
     await onSaveCheckinWorkout(summary.items, `${activeDay.name} 打卡${missedDesc}`, {
       existingId: editingCheckin ? todaySplitLog?.id : undefined,
       planDayId: activeDay.id,
       planDayName: activeDay.name,
       missedSets: summary.missedSets,
-      ...(recordedSec > 0 ? { durationMin: Math.max(1, Math.round(recordedSec / 60)) } : {}),
+      ...(preservedDurationMin ? { durationMin: preservedDurationMin } : {}),
     });
     clearDaySession(activeDay.id);
     setEditingCheckin(false);
@@ -258,6 +265,12 @@ export function SplitCheckinPanel({
     const missedDesc =
       partialSummary.missedSets > 0 ? `（缺 ${partialSummary.missedSets} 组）` : '（全部完成）';
     const recordedSec = elapsedSecByDay[activeDay.id] ?? 0;
+    const preservedDurationMin =
+      recordedSec > 0
+        ? Math.max(1, Math.round(recordedSec / 60))
+        : editingCheckin
+          ? todaySplitLog?.durationMin
+          : undefined;
     await onSaveCheckinWorkout(
       partialSummary.items,
       `${activeDay.name} 跟练打卡${missedDesc}`,
@@ -266,7 +279,7 @@ export function SplitCheckinPanel({
         planDayId: activeDay.id,
         planDayName: activeDay.name,
         missedSets: partialSummary.missedSets,
-        ...(recordedSec > 0 ? { durationMin: Math.max(1, Math.round(recordedSec / 60)) } : {}),
+        ...(preservedDurationMin ? { durationMin: preservedDurationMin } : {}),
       },
     );
     clearDaySession(activeDay.id);
@@ -571,12 +584,35 @@ export function SplitCheckinPanel({
                           <span className="shrink-0">次数</span>
                           <input
                             type="number"
+                            inputMode="numeric"
                             min={1}
-                            value={ex.targetReps}
+                            value={planNumDrafts[`${ex.id}:reps`] ?? String(ex.targetReps)}
                             onChange={(e) => {
-                              const next = structuredClone(editingPlan);
-                              next.days[dIdx].exercises[eIdx].targetReps = Math.max(1, Number(e.target.value) || 1);
-                              setDraftPlan(next);
+                              const raw = e.target.value;
+                              const key = `${ex.id}:reps`;
+                              setPlanNumDrafts((prev) => ({ ...prev, [key]: raw }));
+                              const parsed = Number(raw);
+                              if (raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 1) {
+                                const next = structuredClone(editingPlan);
+                                next.days[dIdx].exercises[eIdx].targetReps = Math.round(parsed);
+                                setDraftPlan(next);
+                              }
+                            }}
+                            onBlur={() => {
+                              const key = `${ex.id}:reps`;
+                              const raw = planNumDrafts[key];
+                              if (raw !== undefined) {
+                                const parsed = Number(raw);
+                                const safe = Number.isFinite(parsed) && parsed >= 1 ? Math.round(parsed) : 1;
+                                const next = structuredClone(editingPlan);
+                                next.days[dIdx].exercises[eIdx].targetReps = safe;
+                                setDraftPlan(next);
+                                setPlanNumDrafts((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[key];
+                                  return copy;
+                                });
+                              }
                             }}
                             className="w-full min-w-0 text-right font-semibold text-slate-800 tabular-nums focus:outline-none"
                           />
@@ -585,12 +621,35 @@ export function SplitCheckinPanel({
                           <span className="shrink-0">组数</span>
                           <input
                             type="number"
+                            inputMode="numeric"
                             min={1}
-                            value={ex.targetSets}
+                            value={planNumDrafts[`${ex.id}:sets`] ?? String(ex.targetSets)}
                             onChange={(e) => {
-                              const next = structuredClone(editingPlan);
-                              next.days[dIdx].exercises[eIdx].targetSets = Math.max(1, Number(e.target.value) || 1);
-                              setDraftPlan(next);
+                              const raw = e.target.value;
+                              const key = `${ex.id}:sets`;
+                              setPlanNumDrafts((prev) => ({ ...prev, [key]: raw }));
+                              const parsed = Number(raw);
+                              if (raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 1) {
+                                const next = structuredClone(editingPlan);
+                                next.days[dIdx].exercises[eIdx].targetSets = Math.round(parsed);
+                                setDraftPlan(next);
+                              }
+                            }}
+                            onBlur={() => {
+                              const key = `${ex.id}:sets`;
+                              const raw = planNumDrafts[key];
+                              if (raw !== undefined) {
+                                const parsed = Number(raw);
+                                const safe = Number.isFinite(parsed) && parsed >= 1 ? Math.round(parsed) : 1;
+                                const next = structuredClone(editingPlan);
+                                next.days[dIdx].exercises[eIdx].targetSets = safe;
+                                setDraftPlan(next);
+                                setPlanNumDrafts((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[key];
+                                  return copy;
+                                });
+                              }
                             }}
                             className="w-full min-w-0 text-right font-semibold text-slate-800 tabular-nums focus:outline-none"
                           />
@@ -599,17 +658,50 @@ export function SplitCheckinPanel({
                           <span className="shrink-0">休</span>
                           <input
                             type="number"
+                            inputMode="numeric"
                             min={5}
                             max={600}
                             placeholder="60"
-                            value={ex.restSeconds ?? ''}
+                            value={
+                              planNumDrafts[`${ex.id}:rest`] ??
+                              (ex.restSeconds !== undefined ? String(ex.restSeconds) : '')
+                            }
                             onChange={(e) => {
+                              const raw = e.target.value;
+                              const key = `${ex.id}:rest`;
+                              setPlanNumDrafts((prev) => ({ ...prev, [key]: raw }));
                               const next = structuredClone(editingPlan);
-                              const raw = e.target.value.trim();
-                              next.days[dIdx].exercises[eIdx].restSeconds = raw
-                                ? Math.min(600, Math.max(5, Number(raw) || 60))
-                                : undefined;
-                              setDraftPlan(next);
+                              if (raw.trim() === '') {
+                                next.days[dIdx].exercises[eIdx].restSeconds = undefined;
+                                setDraftPlan(next);
+                              } else {
+                                const parsed = Number(raw);
+                                if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 600) {
+                                  next.days[dIdx].exercises[eIdx].restSeconds = Math.round(parsed);
+                                  setDraftPlan(next);
+                                }
+                              }
+                            }}
+                            onBlur={() => {
+                              const key = `${ex.id}:rest`;
+                              const raw = planNumDrafts[key];
+                              if (raw !== undefined) {
+                                const next = structuredClone(editingPlan);
+                                if (raw.trim() === '') {
+                                  next.days[dIdx].exercises[eIdx].restSeconds = undefined;
+                                } else {
+                                  const parsed = Number(raw);
+                                  next.days[dIdx].exercises[eIdx].restSeconds = Number.isFinite(parsed)
+                                    ? Math.min(600, Math.max(5, Math.round(parsed)))
+                                    : 60;
+                                }
+                                setDraftPlan(next);
+                                setPlanNumDrafts((prev) => {
+                                  const copy = { ...prev };
+                                  delete copy[key];
+                                  return copy;
+                                });
+                              }
                             }}
                             className="w-full min-w-0 text-right font-semibold text-indigo-600 tabular-nums focus:outline-none"
                           />

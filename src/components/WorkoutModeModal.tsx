@@ -34,6 +34,7 @@ import {
   stopBackgroundKeepAlive,
   unlockAudioContext,
   updateBackgroundKeepAliveMeta,
+  updateBackgroundKeepAliveProgress,
   WORKOUT_SOUND_OPTIONS,
   type WorkoutSoundId,
 } from '../engine/workoutAudio';
@@ -72,7 +73,7 @@ const SOUND_ID_KEY = 'fitpulse_workout_sound_id_v2';
 const TICKS_ENABLED_KEY = 'fitpulse_workout_ticks_v1';
 const BG_KEEPALIVE_KEY = 'fitpulse_workout_bg_keepalive_v1';
 const COACH_VOICE_KEY = 'fitpulse_workout_coach_v1';
-const REST_PRESETS = [30, 45, 60, 90];
+const REST_PRESETS = [60, 90, 120];
 
 function loadSavedRestSeconds(): number {
   try {
@@ -179,6 +180,9 @@ export function WorkoutModeModal({
   const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
   const restEndAtRef = useRef<number | null>(null);
   const lastTickSecondRef = useRef<number | null>(null);
+  const lastMetaSecondRef = useRef<number | null>(null);
+  const restTotalSecRef = useRef<number>(60);
+  restTotalSecRef.current = restTotalSec;
   const coachSpokenForRestRef = useRef(false);
   const pendingNextExAfterAlarmRef = useRef<string | null>(null);
   const ringtoneFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -361,6 +365,7 @@ export function WorkoutModeModal({
     (playSound: boolean) => {
       restEndAtRef.current = null;
       lastTickSecondRef.current = null;
+      lastMetaSecondRef.current = null;
       coachSpokenForRestRef.current = false;
       setRestRemainingSec(0);
 
@@ -427,6 +432,16 @@ export function WorkoutModeModal({
           }
         }
         const ceilSec = Math.ceil(rem);
+        if (lastMetaSecondRef.current !== ceilSec) {
+          lastMetaSecondRef.current = ceilSec;
+          if (bgKeepAliveRef.current) {
+            updateBackgroundKeepAliveProgress(
+              rem,
+              restTotalSecRef.current,
+              activeExRef.current?.name ?? '训练中',
+            );
+          }
+        }
         if (ceilSec <= 3 && ceilSec >= 1 && lastTickSecondRef.current !== ceilSec) {
           lastTickSecondRef.current = ceilSec;
           if (soundRef.current && ticksRef.current) {
@@ -446,13 +461,16 @@ export function WorkoutModeModal({
     unlockAudioContext();
     const safeSec = Math.max(5, Math.round(durationSec));
     lastTickSecondRef.current = null;
+    lastMetaSecondRef.current = null;
     coachSpokenForRestRef.current = false;
     restEndAtRef.current = Date.now() + safeSec * 1000;
+    restTotalSecRef.current = safeSec;
     setRestTotalSec(safeSec);
     setRestRemainingSec(safeSec);
     setPhase(targetPhase);
     if (bgKeepAliveRef.current) {
       startBackgroundKeepAlive('组间休息倒计时', `${activeEx?.name ?? '训练中'} · 准备下一组`);
+      updateBackgroundKeepAliveProgress(safeSec, safeSec, activeEx?.name ?? '训练中');
     }
   };
 
@@ -460,6 +478,7 @@ export function WorkoutModeModal({
     unlockAudioContext();
     if (!restEndAtRef.current) return;
     lastTickSecondRef.current = null;
+    lastMetaSecondRef.current = null;
     const nextEnd = Math.max(Date.now() + 1000, restEndAtRef.current + deltaSec * 1000);
     restEndAtRef.current = nextEnd;
     const newRem = (nextEnd - Date.now()) / 1000;
@@ -842,7 +861,7 @@ export function WorkoutModeModal({
                 </button>
               )}
             </div>
-            <div className="grid grid-cols-4 gap-1.5">
+            <div className="grid grid-cols-3 gap-1.5">
               {REST_PRESETS.map((sec) => (
                 <button
                   key={sec}

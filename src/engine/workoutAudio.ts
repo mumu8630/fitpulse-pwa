@@ -368,6 +368,35 @@ export function updateBackgroundKeepAliveMeta(title: string, artist: string): vo
   }
 }
 
+export function updateBackgroundKeepAliveProgress(
+  remainingSec: number,
+  totalSec: number,
+  exerciseName: string,
+): void {
+  const s = Math.max(0, Math.ceil(remainingSec));
+  const mm = String(Math.floor(s / 60)).padStart(2, '0');
+  const ss = String(s % 60).padStart(2, '0');
+  updateBackgroundKeepAliveMeta(`剩余 ${mm}:${ss} · 休息中`, exerciseName);
+
+  try {
+    if (
+      typeof navigator !== 'undefined' &&
+      'mediaSession' in navigator &&
+      typeof navigator.mediaSession.setPositionState === 'function'
+    ) {
+      const safeTotal = Math.max(1, Math.round(totalSec));
+      const elapsed = Math.max(0, Math.min(safeTotal, safeTotal - remainingSec));
+      navigator.mediaSession.setPositionState({
+        duration: safeTotal,
+        playbackRate: 1,
+        position: elapsed,
+      });
+    }
+  } catch {
+    // ignore position state errors
+  }
+}
+
 export function startBackgroundKeepAlive(title: string, artist: string): void {
   const el = getKeepAliveAudioEl();
   const url = getClipUrl('silent_loop');

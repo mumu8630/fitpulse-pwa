@@ -26,7 +26,7 @@ interface ExtraWorkoutSheetProps {
   onClose: () => void;
 }
 
-const REST_OPTIONS = [30, 45, 60, 90];
+const REST_OPTIONS = [60, 90, 120];
 
 function inferMuscleGroup(name: string): MuscleGroup {
   if (/飞鸟|推胸|卧推|夹胸|俯卧撑/.test(name)) return '胸';
@@ -70,6 +70,7 @@ export function ExtraWorkoutSheet({
   const [repsDraft, setRepsDraft] = useState('15');
   const [setsDraft, setSetsDraft] = useState('4');
   const [restSeconds, setRestSeconds] = useState(60);
+  const [restDraft, setRestDraft] = useState('60');
   const [exerciseName, setExerciseName] = useState('');
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
 
@@ -262,7 +263,7 @@ export function ExtraWorkoutSheet({
 
             {/* Rest Seconds Row */}
             <div className="flex items-center justify-between gap-2">
-              <span className="text-xs text-slate-500 font-medium inline-flex items-center gap-1">
+              <span className="text-xs text-slate-500 font-medium inline-flex items-center gap-1 shrink-0">
                 <Timer className="w-3.5 h-3.5 text-emerald-500" />
                 组间休息
               </span>
@@ -271,7 +272,10 @@ export function ExtraWorkoutSheet({
                   <button
                     key={sec}
                     type="button"
-                    onClick={() => setRestSeconds(sec)}
+                    onClick={() => {
+                      setRestSeconds(sec);
+                      setRestDraft(String(sec));
+                    }}
                     className={`rounded-xl px-2.5 py-1 text-xs font-semibold tabular-nums transition-all ${
                       restSeconds === sec
                         ? 'bg-emerald-500 text-white'
@@ -281,6 +285,34 @@ export function ExtraWorkoutSheet({
                     {sec}s
                   </button>
                 ))}
+                <div className="inline-flex items-center rounded-xl border border-slate-200 bg-slate-50 px-2 py-1 text-xs">
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    value={restDraft}
+                    onChange={(e) => {
+                      const raw = e.target.value;
+                      setRestDraft(raw);
+                      const parsed = Number(raw);
+                      if (raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 5 && parsed <= 600) {
+                        setRestSeconds(Math.round(parsed));
+                      }
+                    }}
+                    onBlur={() => {
+                      const trimmed = restDraft.trim();
+                      const parsed = Number(trimmed);
+                      const safe =
+                        trimmed !== '' && Number.isFinite(parsed)
+                          ? Math.min(600, Math.max(5, Math.round(parsed)))
+                          : restSeconds;
+                      setRestSeconds(safe);
+                      setRestDraft(String(safe));
+                    }}
+                    placeholder="自定"
+                    className="w-10 text-center font-semibold text-slate-800 bg-transparent tabular-nums focus:outline-none"
+                  />
+                  <span className="text-slate-400">s</span>
+                </div>
               </div>
             </div>
 
