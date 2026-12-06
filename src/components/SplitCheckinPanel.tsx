@@ -30,11 +30,12 @@ import {
 import { toCheckinStates } from '../engine/workoutSession';
 import { CelebrationBurst } from './CelebrationBurst';
 import { DatePickerModal } from './DatePickerModal';
+import { ExtraWorkoutSheet, type ExtraWorkoutLaunchConfig } from './ExtraWorkoutSheet';
 import { WorkoutModeModal } from './WorkoutModeModal';
 
 export interface CheckinMeta {
   existingId?: string;
-  planDayId: string;
+  planDayId?: string;
   planDayName: string;
   missedSets: number;
   durationMin?: number;
@@ -102,6 +103,10 @@ export function SplitCheckinPanel({
     Record<string, Record<string, number>>
   >({});
   const [elapsedSecByDay, setElapsedSecByDay] = useState<Record<string, number>>({});
+  const [showExtraSheet, setShowExtraSheet] = useState(false);
+  const [extraSession, setExtraSession] = useState<ExtraWorkoutLaunchConfig | null>(null);
+  const [extraProgress, setExtraProgress] = useState<Record<string, number>>({});
+  const [extraElapsedSec, setExtraElapsedSec] = useState(0);
 
   // Celebration & Rest-day playful state
   const [burstKey, setBurstKey] = useState(0);
@@ -630,17 +635,27 @@ export function SplitCheckinPanel({
         {/* Main Content: Completed Stamp | Rest Day | Upcoming | Active Check-in */}
         {todaySplitLog && !editingCheckin ? (
           <div className="rounded-2xl bg-slate-50 border border-slate-200/80 px-3.5 py-3 flex items-center justify-between gap-2">
-            <div className="text-xs text-slate-600 tabular-nums">
+            <div className="text-xs text-slate-600 tabular-nums min-w-0 truncate">
               <span className="font-semibold text-slate-800">{todaySplitLog.planDayName}</span>
               <span className="ml-1.5 text-slate-400">完成 {todaySplitLog.items.length} 项</span>
             </div>
-            <button
-              type="button"
-              onClick={handleStartEditCompleted}
-              className="rounded-xl bg-white border border-slate-200 px-3 py-1 text-xs font-semibold text-slate-700"
-            >
-              调整组数
-            </button>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleStartEditCompleted}
+                className="rounded-xl bg-white border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-700"
+              >
+                调整组数
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowExtraSheet(true)}
+                className="inline-flex items-center gap-1 rounded-xl bg-emerald-500 hover:bg-emerald-600 px-3 py-1 text-xs font-semibold text-white shadow-xs active:scale-95 transition-transform"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                加练
+              </button>
+            </div>
           </div>
         ) : resolved.status === 'rest' && !forceTrain ? (
           <div className="rounded-3xl bg-gradient-to-br from-indigo-50 via-purple-50 to-amber-50 border border-indigo-100 p-6 text-center space-y-4">
@@ -678,13 +693,23 @@ export function SplitCheckinPanel({
                 )}
               </button>
 
-              <button
-                type="button"
-                onClick={() => setForceTrain(true)}
-                className="text-xs font-medium text-indigo-600 py-1 px-3 rounded-full hover:bg-white/60"
-              >
-                今天想加练
-              </button>
+              <div className="flex items-center gap-3">
+                <button
+                  type="button"
+                  onClick={() => setForceTrain(true)}
+                  className="text-xs font-medium text-indigo-600 py-1 px-3 rounded-full hover:bg-white/60"
+                >
+                  今天想加练
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowExtraSheet(true)}
+                  className="inline-flex items-center gap-1 rounded-full bg-emerald-500 text-white px-3 py-1 text-xs font-semibold shadow-xs"
+                >
+                  <Plus className="w-3 h-3" />
+                  自由加练
+                </button>
+              </div>
             </div>
           </div>
         ) : resolved.status === 'upcoming' && !forceTrain ? (
@@ -968,6 +993,62 @@ export function SplitCheckinPanel({
             setWorkoutModeOpen(false);
           }}
           onClose={() => setWorkoutModeOpen(false)}
+        />
+      )}
+
+      <ExtraWorkoutSheet
+        open={showExtraSheet}
+        plan={plan}
+        profile={profile}
+        customExercises={customExercises}
+        onStart={(config) => {
+          setShowExtraSheet(false);
+          setExtraProgress({});
+          setExtraElapsedSec(0);
+          setExtraSession(config);
+        }}
+        onClose={() => setShowExtraSheet(false)}
+      />
+
+      {extraSession && (
+        <WorkoutModeModal
+          open={Boolean(extraSession)}
+          day={extraSession.day}
+          profile={profile}
+          isExtraMode
+          isPureCounter={extraSession.isPureCounter}
+          customExercises={customExercises}
+          initialProgress={extraProgress}
+          initialElapsedSec={extraElapsedSec}
+          onElapsedChange={setExtraElapsedSec}
+          onProgressChange={setExtraProgress}
+          onFinishCheckin={async (finalProgress, durationMin, overrideDay) => {
+            const targetDay = overrideDay ?? extraSession.day;
+            const nextStates = toCheckinStates(targetDay.exercises, finalProgress);
+            const finalSummary = buildCheckinSummary(targetDay, nextStates, profile);
+            if (finalSummary.items.length > 0) {
+              setBurstEmojis(['🎉', '🔥', '💪', '✨', '🏆']);
+              setBurstKey((k) => k + 1);
+              await onSaveCheckinWorkout(
+                finalSummary.items,
+                `加练打卡：${targetDay.name}`,
+                {
+                  planDayId: undefined,
+                  planDayName: targetDay.name,
+                  missedSets: finalSummary.missedSets,
+                  durationMin,
+                },
+              );
+            }
+            setExtraProgress({});
+            setExtraElapsedSec(0);
+            setExtraSession(null);
+          }}
+          onClose={() => {
+            setExtraProgress({});
+            setExtraElapsedSec(0);
+            setExtraSession(null);
+          }}
         />
       )}
     </div>

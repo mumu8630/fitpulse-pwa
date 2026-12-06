@@ -16,8 +16,9 @@ import {
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { deleteCustomRingtone, getCustomRingtone, saveCustomRingtone } from '../db/database';
-import type { SplitDayPlan, UserProfile } from '../db/types';
+import type { CustomExercise, SplitDayPlan, UserProfile } from '../db/types';
 import { buildCheckinSummary, resolvePlanExerciseWeight } from '../engine/planParser';
+import { buildExtraPlanExercise } from './ExtraWorkoutSheet';
 import {
   acquireWakeLock,
   playCountdownTick,
@@ -47,12 +48,19 @@ interface WorkoutModeModalProps {
   open: boolean;
   day: SplitDayPlan;
   profile: UserProfile;
+  isExtraMode?: boolean;
+  isPureCounter?: boolean;
+  customExercises?: CustomExercise[];
   initialProgress: Record<string, number>;
   initialElapsedSec?: number;
   onElapsedChange?: (elapsedSec: number) => void;
   onUpdateExerciseRest?: (exerciseId: string, seconds: number) => Promise<void>;
   onProgressChange: (progress: Record<string, number>) => void;
-  onFinishCheckin: (progress: Record<string, number>, durationMin: number) => Promise<void>;
+  onFinishCheckin: (
+    progress: Record<string, number>,
+    durationMin: number,
+    overrideDay?: SplitDayPlan,
+  ) => Promise<void>;
   onClose: () => void;
 }
 
@@ -138,6 +146,9 @@ export function WorkoutModeModal({
   open,
   day,
   profile,
+  isExtraMode = false,
+  isPureCounter = false,
+  customExercises = [],
   initialProgress,
   initialElapsedSec = 0,
   onElapsedChange,
@@ -175,6 +186,7 @@ export function WorkoutModeModal({
   const baseElapsedSecRef = useRef<number>(initialElapsedSec);
   const [elapsedSec, setElapsedSec] = useState<number>(initialElapsedSec);
   const [submitting, setSubmitting] = useState(false);
+  const [summaryNameDraft, setSummaryNameDraft] = useState('');
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
@@ -207,6 +219,7 @@ export function WorkoutModeModal({
       setElapsedSec(initialElapsedSec);
       setShowRestConfig(false);
       setShowSoundConfig(false);
+      setSummaryNameDraft('');
       lastTickSecondRef.current = null;
       pendingNextExAfterAlarmRef.current = null;
       stopAlarmLoop();
@@ -461,10 +474,31 @@ export function WorkoutModeModal({
     [day.exercises, progress],
   );
 
+  const effectiveSummaryDay = useMemo(() => {
+    const trimmed = summaryNameDraft.trim();
+    if (!isPureCounter || !trimmed || day.exercises.length === 0) return day;
+    const baseEx = day.exercises[0];
+    const resolvedEx = {
+      ...buildExtraPlanExercise(
+        trimmed,
+        baseEx.targetReps,
+        baseEx.targetSets,
+        baseEx.restSeconds ?? defaultRestSeconds,
+        customExercises,
+      ),
+      id: baseEx.id,
+    };
+    return {
+      ...day,
+      name: `加练 · ${resolvedEx.name}`,
+      exercises: [resolvedEx],
+    };
+  }, [isPureCounter, summaryNameDraft, day, defaultRestSeconds, customExercises]);
+
   const summaryData = useMemo(() => {
-    const checkinStates = toCheckinStates(day.exercises, progress);
-    return buildCheckinSummary(day, checkinStates, profile);
-  }, [day, progress, profile]);
+    const checkinStates = toCheckinStates(effectiveSummaryDay.exercises, progress);
+    return buildCheckinSummary(effectiveSummaryDay, checkinStates, profile);
+  }, [effectiveSummaryDay, progress, profile]);
 
   if (!open || !activeEx) return null;
 
@@ -1064,11 +1098,13 @@ export function WorkoutModeModal({
         )}
 
         {phase === 'summary' && (
-          <div className="w-full max-w-xs flex flex-col items-center text-center space-y-7">
+          <div className="w-full max-w-xs flex flex-col items-center text-center space-y-6">
             <div className="w-20 h-20 rounded-full bg-[#24C789]/15 border border-[#24C789]/40 flex items-center justify-center">
               <Trophy className="w-9 h-9 text-[#24C789]" />
             </div>
-            <h2 className="text-2xl font-bold text-white">训练完成</h2>
+            <h2 className="text-2xl font-bold text-white">
+              {isExtraMode ? '加练完成' : '训练完成'}
+            </h2>
 
             <div className="w-full grid grid-cols-2 gap-3">
               <div className="rounded-2xl bg-white/5 py-4 px-3">
@@ -1077,33 +1113,90 @@ export function WorkoutModeModal({
                   {elapsedMin} <span className="text-xs font-normal text-white/45">分钟</span>
                 </p>
               </div>
-              <div className="rounded-2xl bg-white/5 py-4 px-3">
-                <p className="text-xs text-white/45 inline-flex items-center gap-1">
-                  <Flame className="w-3.5 h-3.5 text-orange-400" />
-                  消耗
-                </p>
-                <p className="text-2xl font-bold text-[#24C789] tabular-nums mt-1">
-                  {summaryData.totalKcal} <span className="text-xs font-normal text-white/45">kcal</span>
-                </p>
-              </div>
+              {isPureCounter && !summaryNameDraft.trim() ? (
+                <div className="rounded-2xl bg-white/5 py-4 px-3">
+                  <p className="text-xs text-white/45">完成组数</p>
+                  <p className="text-2xl font-bold text-[#24C789] tabular-nums mt-1">
+                    {totalDoneSets} <span className="text-xs font-normal text-white/45">组</span>
+                  </p>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-white/5 py-4 px-3">
+                  <p className="text-xs text-white/45 inline-flex items-center gap-1">
+                    <Flame className="w-3.5 h-3.5 text-orange-400" />
+                    消耗
+                  </p>
+                  <p className="text-2xl font-bold text-[#24C789] tabular-nums mt-1">
+                    {summaryData.totalKcal} <span className="text-xs font-normal text-white/45">kcal</span>
+                  </p>
+                </div>
+              )}
             </div>
 
-            <button
-              type="button"
-              disabled={submitting || summaryData.items.length === 0}
-              onClick={async () => {
-                setSubmitting(true);
-                try {
-                  await onFinishCheckin(progress, elapsedMin);
-                } finally {
-                  setSubmitting(false);
-                }
-              }}
-              className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white font-bold py-4 text-base active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-2"
-            >
-              <Check className="w-5 h-5" strokeWidth={3} />
-              {submitting ? '保存中...' : `完成打卡 (${totalDoneSets}组)`}
-            </button>
+            {isPureCounter && (
+              <input
+                type="text"
+                value={summaryNameDraft}
+                onChange={(e) => setSummaryNameDraft(e.target.value)}
+                placeholder="输入动作名算热量（选填，如 俯卧撑）"
+                className="w-full rounded-2xl bg-white/8 border border-white/15 px-4 py-3 text-sm text-white placeholder:text-white/35 focus:outline-none focus:border-[#24C789]"
+              />
+            )}
+
+            {isPureCounter ? (
+              <div className="w-full space-y-2.5">
+                {summaryNameDraft.trim() && (
+                  <button
+                    type="button"
+                    disabled={submitting || summaryData.items.length === 0}
+                    onClick={async () => {
+                      setSubmitting(true);
+                      try {
+                        await onFinishCheckin(progress, elapsedMin, effectiveSummaryDay);
+                      } finally {
+                        setSubmitting(false);
+                      }
+                    }}
+                    className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white font-bold py-4 text-base active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-2"
+                  >
+                    <Check className="w-5 h-5" strokeWidth={3} />
+                    {submitting ? '保存中...' : `保存加练 (+${summaryData.totalKcal} kcal)`}
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className={`w-full rounded-full font-bold py-3.5 text-sm active:scale-[0.98] transition-transform ${
+                    summaryNameDraft.trim()
+                      ? 'bg-white/10 hover:bg-white/15 text-white/75'
+                      : 'bg-[#24C789] hover:bg-[#20b57c] text-white'
+                  }`}
+                >
+                  直接结束
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={submitting || summaryData.items.length === 0}
+                onClick={async () => {
+                  setSubmitting(true);
+                  try {
+                    await onFinishCheckin(progress, elapsedMin);
+                  } finally {
+                    setSubmitting(false);
+                  }
+                }}
+                className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white font-bold py-4 text-base active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-2"
+              >
+                <Check className="w-5 h-5" strokeWidth={3} />
+                {submitting
+                  ? '保存中...'
+                  : isExtraMode
+                    ? `完成加练打卡 (${totalDoneSets}组)`
+                    : `完成打卡 (${totalDoneSets}组)`}
+              </button>
+            )}
           </div>
         )}
       </main>
