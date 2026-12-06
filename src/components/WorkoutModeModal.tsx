@@ -15,10 +15,13 @@ import type { SplitDayPlan, UserProfile } from '../db/types';
 import { buildCheckinSummary, resolvePlanExerciseWeight } from '../engine/planParser';
 import {
   acquireWakeLock,
+  playCountdownTick,
   playRestDoneChime,
   playWorkoutCompleteFanfare,
   releaseWakeLock,
   unlockAudioContext,
+  WORKOUT_SOUND_OPTIONS,
+  type WorkoutSoundId,
 } from '../engine/workoutAudio';
 import {
   completeOneSet,
@@ -44,6 +47,8 @@ type ModalPhase = 'ready' | 'resting' | 'exercise_done' | 'resting_next' | 'summ
 
 const REST_SECONDS_KEY = 'fitpulse_rest_seconds_v1';
 const SOUND_ENABLED_KEY = 'fitpulse_workout_sound_v1';
+const SOUND_ID_KEY = 'fitpulse_workout_sound_id_v1';
+const TICKS_ENABLED_KEY = 'fitpulse_workout_ticks_v1';
 const REST_PRESETS = [30, 45, 60, 90];
 
 function loadSavedRestSeconds(): number {
@@ -60,6 +65,26 @@ function loadSavedRestSeconds(): number {
 function loadSavedSoundEnabled(): boolean {
   try {
     const raw = localStorage.getItem(SOUND_ENABLED_KEY);
+    if (raw === 'false') return false;
+  } catch {
+    // ignore
+  }
+  return true;
+}
+
+function loadSavedSoundId(): WorkoutSoundId {
+  try {
+    const raw = localStorage.getItem(SOUND_ID_KEY) as WorkoutSoundId | null;
+    if (raw && WORKOUT_SOUND_OPTIONS.some((o) => o.id === raw)) return raw;
+  } catch {
+    // ignore
+  }
+  return 'bell';
+}
+
+function loadSavedTicksEnabled(): boolean {
+  try {
+    const raw = localStorage.getItem(TICKS_ENABLED_KEY);
     if (raw === 'false') return false;
   } catch {
     // ignore
@@ -97,10 +122,14 @@ export function WorkoutModeModal({
   const [restDraft, setRestDraft] = useState<string>('60');
   const [showRestConfig, setShowRestConfig] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(loadSavedSoundEnabled);
+  const [soundId, setSoundId] = useState<WorkoutSoundId>(loadSavedSoundId);
+  const [ticksEnabled, setTicksEnabled] = useState<boolean>(loadSavedTicksEnabled);
+  const [showSoundConfig, setShowSoundConfig] = useState(false);
 
   const [restTotalSec, setRestTotalSec] = useState<number>(60);
   const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
   const restEndAtRef = useRef<number | null>(null);
+  const lastTickSecondRef = useRef<number | null>(null);
   const sessionStartAtRef = useRef<number>(Date.now());
   const baseElapsedSecRef = useRef<number>(initialElapsedSec);
   const [elapsedSec, setElapsedSec] = useState<number>(initialElapsedSec);
@@ -108,6 +137,10 @@ export function WorkoutModeModal({
 
   const soundRef = useRef(soundEnabled);
   soundRef.current = soundEnabled;
+  const soundIdRef = useRef(soundId);
+  soundIdRef.current = soundId;
+  const ticksRef = useRef(ticksEnabled);
+  ticksRef.current = ticksEnabled;
 
   // Hydrate when modal transitions to open
   const prevOpenRef = useRef(false);
@@ -128,6 +161,8 @@ export function WorkoutModeModal({
       sessionStartAtRef.current = Date.now();
       setElapsedSec(initialElapsedSec);
       setShowRestConfig(false);
+      setShowSoundConfig(false);
+      lastTickSecondRef.current = null;
     }
     prevOpenRef.current = open;
   }, [open, day, initialProgress, initialElapsedSec]);
@@ -162,6 +197,22 @@ export function WorkoutModeModal({
     }
   }, [soundEnabled]);
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(SOUND_ID_KEY, soundId);
+    } catch {
+      // ignore
+    }
+  }, [soundId]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem(TICKS_ENABLED_KEY, String(ticksEnabled));
+    } catch {
+      // ignore
+    }
+  }, [ticksEnabled]);
+
   // Screen Wake Lock while open
   useEffect(() => {
     if (!open) return;
@@ -195,9 +246,10 @@ export function WorkoutModeModal({
   const finishRestPhase = useCallback(
     (playSound: boolean) => {
       restEndAtRef.current = null;
+      lastTickSecondRef.current = null;
       setRestRemainingSec(0);
       if (playSound && soundRef.current) {
-        playRestDoneChime();
+        playRestDoneChime(soundIdRef.current);
       }
       if (phase === 'resting_next') {
         if (nextExIdAfterDone) {
@@ -222,6 +274,13 @@ export function WorkoutModeModal({
         finishRestPhase(true);
       } else {
         setRestRemainingSec(rem);
+        const ceilSec = Math.ceil(rem);
+        if (ceilSec <= 3 && ceilSec >= 1 && lastTickSecondRef.current !== ceilSec) {
+          lastTickSecondRef.current = ceilSec;
+          if (soundRef.current && ticksRef.current) {
+            playCountdownTick();
+          }
+        }
       }
     };
 
@@ -232,6 +291,7 @@ export function WorkoutModeModal({
 
   const startRest = (targetPhase: 'resting' | 'resting_next', durationSec: number) => {
     const safeSec = Math.max(5, Math.round(durationSec));
+    lastTickSecondRef.current = null;
     restEndAtRef.current = Date.now() + safeSec * 1000;
     setRestTotalSec(safeSec);
     setRestRemainingSec(safeSec);
@@ -239,7 +299,9 @@ export function WorkoutModeModal({
   };
 
   const adjustRest = (deltaSec: number) => {
+    unlockAudioContext();
     if (!restEndAtRef.current) return;
+    lastTickSecondRef.current = null;
     const nextEnd = Math.max(Date.now() + 1000, restEndAtRef.current + deltaSec * 1000);
     restEndAtRef.current = nextEnd;
     const newRem = (nextEnd - Date.now()) / 1000;
@@ -287,7 +349,7 @@ export function WorkoutModeModal({
     onProgressChange(res.nextProgress);
 
     if (res.isAllCompleted) {
-      if (soundEnabled) playWorkoutCompleteFanfare();
+      if (soundEnabled) playWorkoutCompleteFanfare(soundIdRef.current);
       setPhase('summary');
       return;
     }
@@ -361,21 +423,27 @@ export function WorkoutModeModal({
               type="button"
               onClick={() => {
                 unlockAudioContext();
-                setSoundEnabled((v) => !v);
+                setShowRestConfig(false);
+                setShowSoundConfig((v) => !v);
               }}
-              aria-label={soundEnabled ? '静音' : '开启声音'}
-              className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 flex items-center justify-center text-white/75"
+              aria-label="提示音设置"
+              className={`w-9 h-9 rounded-full flex items-center justify-center transition-colors ${
+                showSoundConfig
+                  ? 'bg-[#24C789] text-[#0F1117]'
+                  : 'bg-white/8 hover:bg-white/15 text-white/75'
+              }`}
             >
               {soundEnabled ? (
-                <Volume2 className="w-4 h-4 text-[#24C789]" />
+                <Volume2 className={`w-4 h-4 ${showSoundConfig ? 'text-[#0F1117]' : 'text-[#24C789]'}`} />
               ) : (
-                <VolumeX className="w-4 h-4 text-white/40" />
+                <VolumeX className={`w-4 h-4 ${showSoundConfig ? 'text-[#0F1117]' : 'text-white/40'}`} />
               )}
             </button>
             <button
               type="button"
               onClick={() => {
                 setRestDraft(String(activeRestSec));
+                setShowSoundConfig(false);
                 setShowRestConfig((v) => !v);
               }}
               className={`h-9 rounded-full px-3 inline-flex items-center gap-1 text-xs font-semibold tabular-nums transition-colors ${
@@ -387,6 +455,82 @@ export function WorkoutModeModal({
             </button>
           </div>
         </header>
+
+        {/* Sound Preset Config Popover */}
+        {showSoundConfig && (
+          <div className="mx-5 mt-1 rounded-2xl bg-[#181B24] border border-white/10 p-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <div className="flex items-center gap-2">
+                <span className="text-white/85 font-medium">倒计时提示音</span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockAudioContext();
+                    setSoundEnabled((v) => !v);
+                  }}
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+                    soundEnabled ? 'bg-[#24C789] text-[#0F1117]' : 'bg-white/10 text-white/50'
+                  }`}
+                >
+                  {soundEnabled ? '已开启' : '已静音'}
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  unlockAudioContext();
+                  setTicksEnabled((v) => !v);
+                }}
+                className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium transition-colors ${
+                  ticksEnabled && soundEnabled
+                    ? 'bg-white/15 text-[#24C789]'
+                    : 'bg-white/6 text-white/45'
+                }`}
+              >
+                3-2-1 滴声 {ticksEnabled ? '开' : '关'}
+              </button>
+            </div>
+
+            <div className="grid grid-cols-3 gap-1.5">
+              {WORKOUT_SOUND_OPTIONS.map((opt) => {
+                const active = soundEnabled && soundId === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => {
+                      unlockAudioContext();
+                      setSoundEnabled(true);
+                      setSoundId(opt.id);
+                      playRestDoneChime(opt.id);
+                    }}
+                    className={`rounded-xl px-2 py-2 text-left transition-all ${
+                      active
+                        ? 'bg-[#24C789] text-[#0F1117]'
+                        : 'bg-white/8 text-white/75 hover:bg-white/12'
+                    }`}
+                  >
+                    <p className="text-xs font-bold leading-tight">{opt.label}</p>
+                    <p
+                      className={`text-[10px] mt-0.5 ${
+                        active ? 'text-[#0F1117]/75' : 'text-white/45'
+                      }`}
+                    >
+                      {opt.desc}
+                    </p>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={() => setShowSoundConfig(false)}
+                className="rounded-xl px-2 py-2 bg-white/12 text-xs font-medium text-white/85 flex items-center justify-center"
+              >
+                完成
+              </button>
+            </div>
+          </div>
+        )}
 
         {/* Per-Exercise Rest Config Popover */}
         {showRestConfig && (
