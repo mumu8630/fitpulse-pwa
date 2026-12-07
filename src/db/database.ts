@@ -409,6 +409,7 @@ export async function loadDemoData(): Promise<void> {
         name: '跑步',
         muscleGroup: '有氧',
         distanceKm: km,
+        durationMin: Math.round(km * 6.2),
         estimatedKcal: Math.round(wVal * km * 1.036),
         estimationNote: `体重${wVal}kg · ${km}公里跑步`,
       });
@@ -461,6 +462,7 @@ export async function loadDemoData(): Promise<void> {
       rawText: '示例训练记录',
       items,
       ...summary,
+      durationMin: 28 + ((20 - i) % 5) * 7,
       source: i % 5 === 0 ? 'shortcut' : 'manual',
     });
   }

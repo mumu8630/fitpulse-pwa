@@ -14,6 +14,7 @@ import {
   saveCustomExercise,
   savePlan,
   saveWorkout,
+  todayDateStr,
   updateProfile,
   upsertWeight,
 } from './db/database';
@@ -138,6 +139,20 @@ export function App() {
 
   const handleUpdateProfile = async (patch: Partial<UserProfile>, toastMsg?: string) => {
     await updateProfile(patch);
+    if (
+      typeof patch.weightKg === 'number' &&
+      Number.isFinite(patch.weightKg) &&
+      patch.weightKg >= 25 &&
+      patch.weightKg <= 250 &&
+      (patch.weightKg !== profile.weightKg || weights.length === 0)
+    ) {
+      await upsertWeight({
+        date: todayDateStr(),
+        weightKg: Number(patch.weightKg.toFixed(1)),
+        source: 'manual',
+        updatedAt: Date.now(),
+      });
+    }
     await refreshAll();
     showToast(toastMsg || '设置已保存');
   };

@@ -351,6 +351,16 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                     : '⚖️ 体重稳如老狗，继续保持'}
               </p>
             )}
+            {weightPointsOnly.length === 1 && weightChartMode !== 'kcal' && (
+              <p className="rounded-xl bg-emerald-50/70 border border-emerald-200/60 px-3 py-1.5 text-xs text-emerald-700 tabular-nums">
+                📌 已记录 {weightPointsOnly[0].weightKg} kg（再记录 1 天不同日期的体重即可连成变化折线）
+              </p>
+            )}
+            {weightPointsOnly.length === 0 && weightChartMode !== 'kcal' && (
+              <p className="rounded-xl bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500">
+                暂无体重记录，可在首页顶卡点击「体重」或在「我的」保存体重后自动生成绿线
+              </p>
+            )}
 
             {pinnedWeight && (
               <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs tabular-nums">
@@ -371,7 +381,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                 <ResponsiveContainer width="100%" height="100%">
                   <ComposedChart
                     data={weightSeries}
-                    margin={{ top: 6, right: weightChartMode === 'both' ? -16 : 6, left: -24, bottom: 0 }}
+                    margin={{ top: 8, right: weightChartMode === 'both' ? 0 : 8, left: -20, bottom: 0 }}
                     onClick={(state) => {
                       const pt = extractClickedPayload<{
                         date: string;
@@ -415,8 +425,8 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                         stroke="#10b981"
                         strokeWidth={2.5}
                         connectNulls
-                        dot={{ r: 3.5, fill: '#10b981' }}
-                        activeDot={{ r: 5 }}
+                        dot={{ r: 4.5, fill: '#10b981', stroke: '#fff', strokeWidth: 1.5 }}
+                        activeDot={{ r: 6 }}
                         name="体重 (kg)"
                       />
                     )}
