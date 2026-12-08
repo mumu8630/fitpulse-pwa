@@ -287,6 +287,7 @@ export function App() {
             {tab === 'settings' && (
               <SettingsPage
                 profile={profile}
+                weights={weights}
                 todayDayType={todayDayType}
                 recentAvgBurnKcal={recentAvgBurnKcal}
                 recentActiveDays={recentActiveDays}

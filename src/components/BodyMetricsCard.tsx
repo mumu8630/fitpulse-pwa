@@ -1,12 +1,13 @@
 import { RotateCw, Sparkles, Utensils } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import Body from 'react-muscle-highlighter';
-import type { ActivityLevel, FitnessGoal } from '../db/types';
-import { recommendCalorieGoals } from '../engine/calorieCalc';
+import type { ActivityLevel, DietMode, FitnessGoal, WeightLog } from '../db/types';
+import { evaluateCarbCycleAdvice, getToday112113Slot, recommendCalorieGoals } from '../engine/calorieCalc';
 
 interface BodyMetricsCardProps {
   heightCm: number;
   weightKg: number;
+  weights?: WeightLog[];
   sex: 'male' | 'female';
   weeklyDaysGoal: number;
   age?: number;
@@ -20,6 +21,9 @@ interface BodyMetricsCardProps {
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
+  dietMode?: DietMode;
+  cycleStartDate?: string;
+  onChangeDietMode?: (mode: DietMode, resetStartDate?: string) => void;
   onApplyGoals: (dailyKcalGoal: number, weeklyKcalGoal: number) => void;
 }
 
@@ -80,6 +84,7 @@ const REST_TIPS = [
 export function BodyMetricsCard({
   heightCm,
   weightKg,
+  weights,
   sex,
   weeklyDaysGoal,
   age,
@@ -93,17 +98,30 @@ export function BodyMetricsCard({
   waistCm,
   neckCm,
   hipCm,
+  dietMode = 'dual',
+  cycleStartDate,
+  onChangeDietMode,
   onApplyGoals,
 }: BodyMetricsCardProps) {
   const [side, setSide] = useState<'front' | 'back'>('front');
   const [viewDayType, setViewDayType] = useState<'train' | 'rest'>(todayDayType);
   const [activeNutrient, setActiveNutrient] = useState<NutrientKey | null>(null);
+  const [showCarbCycle, setShowCarbCycle] = useState(false);
   const [tipIdx, setTipIdx] = useState(0);
   const [noTransition, setNoTransition] = useState(false);
+
+  const nowDate = new Date();
+  const todayStr = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  const today112113 = getToday112113Slot(cycleStartDate, todayStr);
+  const [viewCycleKey, setViewCycleKey] = useState<'low' | 'mid' | 'high'>(today112113.key);
 
   useEffect(() => {
     setViewDayType(todayDayType);
   }, [todayDayType]);
+
+  useEffect(() => {
+    setViewCycleKey(today112113.key);
+  }, [today112113.key, dietMode]);
 
   const activeTips = viewDayType === 'train' ? TRAIN_TIPS : REST_TIPS;
 
@@ -150,6 +168,36 @@ export function BodyMetricsCard({
     neckCm,
     hipCm,
   });
+
+  const carbCycleAdvice = evaluateCarbCycleAdvice({
+    weights: weights ?? [],
+    weightKg,
+    leanMassKg: rec.leanMassKg,
+    bodyFatPct: rec.bodyFatPct,
+    sex,
+    fitnessGoal,
+    dietMode,
+    cycleStartDate,
+    baseIntakeKcal: rec.baseIntakeKcal,
+    bmr: rec.bmr,
+  });
+
+  const is112113Active = dietMode === 'cycle112113' && Boolean(carbCycleAdvice);
+  const activeCycleTier = is112113Active
+    ? (carbCycleAdvice!.tiers.find((t) => t.key === viewCycleKey) ?? carbCycleAdvice!.tiers[0])
+    : null;
+
+  const displayKcal = activeCycleTier ? activeCycleTier.kcal : rec.intakeKcal;
+  const displayCarbs = activeCycleTier ? activeCycleTier.carbsGrams : rec.carbsGrams;
+  const displayProtein = activeCycleTier ? activeCycleTier.proteinGrams : rec.proteinGrams;
+  const displayFat = activeCycleTier ? activeCycleTier.fatGrams : rec.fatGrams;
+  const displayFiber = activeCycleTier ? activeCycleTier.fiberGrams : rec.fiberGrams;
+  const displayMacroPct = activeCycleTier ? activeCycleTier.macroPct : rec.macroPct;
+
+  const safeWeight = Math.max(1, weightKg || 70);
+  const carbsMult = (displayCarbs / safeWeight).toFixed(1);
+  const proteinMult = (displayProtein / safeWeight).toFixed(1);
+  const fatMult = (displayFat / safeWeight).toFixed(1);
 
   const statusColor =
     rec.bmiLabel === '标准'
@@ -324,26 +372,50 @@ export function BodyMetricsCard({
             )}
           </div>
           <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px]">
-            {(
-              [
-                ['train', '训练日'],
-                ['rest', '休息日'],
-              ] as const
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                onClick={() => setViewDayType(id)}
-                className={`px-2.5 py-1 rounded-lg font-semibold transition-all inline-flex items-center gap-1 ${
-                  viewDayType === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-                }`}
-              >
-                {todayDayType === id && (
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
-                )}
-                <span>{label}</span>
-              </button>
-            ))}
+            {is112113Active ? (
+              (
+                [
+                  ['low', '低碳'],
+                  ['mid', '中碳'],
+                  ['high', '高碳'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setViewCycleKey(id)}
+                  className={`px-2 py-1 rounded-lg font-semibold transition-all inline-flex items-center gap-1 ${
+                    viewCycleKey === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  {today112113.key === id && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  )}
+                  <span>{label}</span>
+                </button>
+              ))
+            ) : (
+              (
+                [
+                  ['train', '训练日'],
+                  ['rest', '休息日'],
+                ] as const
+              ).map(([id, label]) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => setViewDayType(id)}
+                  className={`px-2.5 py-1 rounded-lg font-semibold transition-all inline-flex items-center gap-1 ${
+                    viewDayType === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                  }`}
+                >
+                  {todayDayType === id && (
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                  )}
+                  <span>{label}</span>
+                </button>
+              ))
+            )}
           </div>
         </div>
 
@@ -352,12 +424,14 @@ export function BodyMetricsCard({
           <div>
             <div className="flex items-baseline gap-1">
               <span className="text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
-                {rec.intakeKcal.toLocaleString()}
+                {displayKcal.toLocaleString()}
               </span>
               <span className="text-xs font-medium text-slate-500">kcal/天</span>
             </div>
             <p className="text-[11px] text-slate-400 mt-0.5">
-              {viewDayType === 'train' ? '训练日中碳补能' : '休息日低碳刷脂'} · 每周{weeklyDaysGoal}练
+              {is112113Active && activeCycleTier
+                ? `112113 碳循环 · 第 ${today112113.dayInCycle}/6 天（${activeCycleTier.label}）`
+                : `${viewDayType === 'train' ? '训练日中碳补能' : '休息日低碳刷脂'} · 每周${weeklyDaysGoal}练`}
             </p>
             <p className="text-[11px] font-medium text-emerald-600/90 mt-0.5 tabular-nums">
               {rec.dailyDeficitKcal >= 150
@@ -377,9 +451,9 @@ export function BodyMetricsCard({
         {/* 3-Color Macro Bar + 4 Soft Metric Tiles */}
         <div className="space-y-2.5">
           <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden flex gap-0.5">
-            <div className="h-full bg-amber-400" style={{ width: `${rec.macroPct.carbs}%` }} />
-            <div className="h-full bg-indigo-500" style={{ width: `${rec.macroPct.protein}%` }} />
-            <div className="h-full bg-rose-400" style={{ width: `${rec.macroPct.fat}%` }} />
+            <div className="h-full bg-amber-400" style={{ width: `${displayMacroPct.carbs}%` }} />
+            <div className="h-full bg-indigo-500" style={{ width: `${displayMacroPct.protein}%` }} />
+            <div className="h-full bg-rose-400" style={{ width: `${displayMacroPct.fat}%` }} />
           </div>
 
           <div className="grid grid-cols-4 gap-2 text-center">
@@ -392,10 +466,10 @@ export function BodyMetricsCard({
             >
               <p className="text-[10px] font-medium text-amber-800/70">碳水</p>
               <p className="text-sm font-extrabold text-amber-600 tabular-nums mt-0.5">
-                {rec.carbsGrams}g
+                {displayCarbs}g
               </p>
               <p className="text-[10px] text-amber-700/70 tabular-nums">
-                {NUTRIENT_INFO.carbs.shortRole} {rec.macroPct.carbs}%
+                {NUTRIENT_INFO.carbs.shortRole} {displayMacroPct.carbs}%
               </p>
             </button>
             <button
@@ -407,10 +481,10 @@ export function BodyMetricsCard({
             >
               <p className="text-[10px] font-medium text-indigo-800/70">蛋白质</p>
               <p className="text-sm font-extrabold text-indigo-600 tabular-nums mt-0.5">
-                {rec.proteinGrams}g
+                {displayProtein}g
               </p>
               <p className="text-[10px] text-indigo-700/70 tabular-nums">
-                {NUTRIENT_INFO.protein.shortRole} {rec.macroPct.protein}%
+                {NUTRIENT_INFO.protein.shortRole} {displayMacroPct.protein}%
               </p>
             </button>
             <button
@@ -422,10 +496,10 @@ export function BodyMetricsCard({
             >
               <p className="text-[10px] font-medium text-rose-800/70">脂肪</p>
               <p className="text-sm font-extrabold text-rose-500 tabular-nums mt-0.5">
-                {rec.fatGrams}g
+                {displayFat}g
               </p>
               <p className="text-[10px] text-rose-700/70 tabular-nums">
-                {NUTRIENT_INFO.fat.shortRole} {rec.macroPct.fat}%
+                {NUTRIENT_INFO.fat.shortRole} {displayMacroPct.fat}%
               </p>
             </button>
             <button
@@ -437,14 +511,150 @@ export function BodyMetricsCard({
             >
               <p className="text-[10px] font-medium text-emerald-800/70">膳食纤维</p>
               <p className="text-sm font-extrabold text-emerald-600 tabular-nums mt-0.5">
-                {rec.fiberGrams}g
+                {displayFiber}g
               </p>
               <p className="text-[10px] text-emerald-700/70">
                 {NUTRIENT_INFO.fiber.shortRole}
               </p>
             </button>
           </div>
+
+          <p className="text-[10px] text-slate-400 text-center tabular-nums">
+            约合当前体重：{carbsMult}倍碳水 · {proteinMult}倍蛋白 · {fatMult}倍脂肪
+          </p>
         </div>
+
+        {carbCycleAdvice && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowCarbCycle((prev) => !prev)}
+              className={`w-full flex items-center justify-between gap-2 rounded-2xl border px-3 py-2 text-left transition-all ${
+                is112113Active
+                  ? carbCycleAdvice.shouldReturnToDual
+                    ? carbCycleAdvice.stage === 'fast_drop'
+                      ? 'bg-sky-50/90 border-sky-200 text-sky-900'
+                      : 'bg-emerald-50/90 border-emerald-200 text-emerald-900'
+                    : 'bg-indigo-50/80 border-indigo-200 text-indigo-900'
+                  : carbCycleAdvice.shouldSwitch
+                    ? 'bg-amber-50/90 border-amber-200 text-amber-900'
+                    : carbCycleAdvice.stage === 'fast_drop'
+                      ? 'bg-sky-50/80 border-sky-200 text-sky-900'
+                      : 'bg-slate-50 border-slate-200/80 text-slate-700'
+              }`}
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    is112113Active
+                      ? carbCycleAdvice.shouldReturnToDual
+                        ? carbCycleAdvice.stage === 'fast_drop'
+                          ? 'bg-sky-500 animate-pulse'
+                          : 'bg-emerald-500 animate-pulse'
+                        : 'bg-indigo-500'
+                      : carbCycleAdvice.shouldSwitch
+                        ? 'bg-amber-500 animate-pulse'
+                        : carbCycleAdvice.stage === 'fast_drop'
+                          ? 'bg-sky-500'
+                          : 'bg-emerald-500'
+                  }`}
+                />
+                <span className="text-[11px] font-medium truncate">
+                  {is112113Active
+                    ? carbCycleAdvice.shouldReturnToDual
+                      ? carbCycleAdvice.headline
+                      : `112113 模式运行中 · 今日第 ${today112113.dayInCycle}/6 天（${today112113.label}）`
+                    : carbCycleAdvice.headline}
+                </span>
+              </div>
+              <span className="text-[10px] font-semibold opacity-75 shrink-0">
+                {showCarbCycle
+                  ? '收起 ▴'
+                  : is112113Active
+                    ? carbCycleAdvice.shouldReturnToDual
+                      ? '切回双日 ▾'
+                      : '管理模式 ▾'
+                    : carbCycleAdvice.shouldSwitch
+                      ? '切换 112113 ▾'
+                      : '112113 ▾'}
+              </span>
+            </button>
+
+            {showCarbCycle && (
+              <div className="rounded-2xl bg-slate-50/90 border border-slate-200/80 p-3 space-y-2 text-[11px]">
+                <p className="text-slate-600 leading-relaxed">{carbCycleAdvice.reason}</p>
+                <div className="space-y-1.5">
+                  {carbCycleAdvice.tiers.map((tier) => (
+                    <div
+                      key={tier.label}
+                      className={`flex items-center justify-between gap-2 rounded-xl border px-2.5 py-1.5 tabular-nums ${
+                        is112113Active && today112113.key === tier.key
+                          ? 'bg-indigo-50/70 border-indigo-300'
+                          : 'bg-white border-slate-200/70'
+                      }`}
+                    >
+                      <div>
+                        <span className="font-bold text-slate-800">{tier.label}</span>
+                        <span className="text-[10px] text-slate-400 ml-1.5">{tier.daysLabel}</span>
+                      </div>
+                      <div className="text-right text-[10px] text-slate-600">
+                        <span className="font-bold text-slate-900 mr-1.5">{tier.kcal}卡</span>
+                        <span>
+                          碳{tier.carbsGrams} · 蛋{tier.proteinGrams} · 脂{tier.fatGrams}g
+                        </span>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[10px] text-slate-400">
+                    1-1-2-1-1-3 节奏：低-低-中-低-低-高（6天一轮）
+                  </span>
+                  {onChangeDietMode && (
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {is112113Active ? (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => onChangeDietMode('cycle112113', todayStr)}
+                            className="rounded-lg bg-white border border-slate-200 px-2 py-1 text-[10px] font-semibold text-slate-600 hover:bg-slate-100"
+                          >
+                            从今天第1天
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              onChangeDietMode('dual');
+                              setShowCarbCycle(false);
+                            }}
+                            className={`rounded-lg text-white px-2.5 py-1 text-[10px] font-semibold ${
+                              carbCycleAdvice.shouldReturnToDual
+                                ? 'bg-emerald-600 hover:bg-emerald-700 shadow-xs'
+                                : 'bg-slate-800 hover:bg-slate-700'
+                            }`}
+                          >
+                            切回双日循环
+                          </button>
+                        </>
+                      ) : (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            onChangeDietMode('cycle112113', todayStr);
+                            setShowCarbCycle(false);
+                          }}
+                          className="rounded-lg bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1 text-[10px] font-semibold shadow-xs"
+                        >
+                          一键开启 112113
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
 
         {activeNutrient ? (
           <div className={`rounded-2xl border p-3 space-y-1 text-xs ${NUTRIENT_INFO[activeNutrient].boxCls}`}>

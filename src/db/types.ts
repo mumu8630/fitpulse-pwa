@@ -62,6 +62,7 @@ export interface SttConfig {
 
 export type FitnessGoal = 'cut' | 'maintain' | 'bulk';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate';
+export type DietMode = 'dual' | 'cycle112113';
 
 export interface UserProfile {
   id: 'default';
@@ -72,6 +73,8 @@ export interface UserProfile {
   sex: 'male' | 'female';
   fitnessGoal?: FitnessGoal;
   activityLevel?: ActivityLevel;
+  dietMode?: DietMode;
+  cycleStartDate?: string;
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;

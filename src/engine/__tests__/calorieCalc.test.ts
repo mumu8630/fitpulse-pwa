@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILE } from '../../db/database';
-import { calculateItemCalories, recommendCalorieGoals } from '../calorieCalc';
+import { calculateItemCalories, evaluateCarbCycleAdvice, getToday112113Slot, recommendCalorieGoals } from '../calorieCalc';
 import { BUILTIN_EXERCISES } from '../exercises';
 
 describe('calorieCalc', () => {
@@ -166,5 +166,76 @@ describe('calorieCalc', () => {
     });
     expect(realHigh.projection.sourceLabel).toBe('近14天实测');
     expect(realHigh.projection.detail).not.toBe(realLow.projection.detail);
+  });
+
+  it('monitors weight trend and recommends 112113 carb cycling on plateau or low body fat', () => {
+    const common = {
+      weightKg: 78.2,
+      leanMassKg: 61.5,
+      bodyFatPct: 21.4,
+      sex: 'male' as const,
+      fitnessGoal: 'cut' as const,
+      baseIntakeKcal: 1690,
+      bmr: 1710,
+    };
+
+    const steady = evaluateCarbCycleAdvice({
+      ...common,
+      weights: [
+        { date: '2026-12-01', weightKg: 78.8 },
+        { date: '2026-12-08', weightKg: 78.2 },
+      ],
+    });
+    expect(steady?.stage).toBe('steady');
+    expect(steady?.shouldSwitch).toBe(false);
+
+    const plateau = evaluateCarbCycleAdvice({
+      ...common,
+      weights: [
+        { date: '2026-11-24', weightKg: 78.3 },
+        { date: '2026-12-01', weightKg: 78.2 },
+        { date: '2026-12-08', weightKg: 78.2 },
+      ],
+    });
+    expect(plateau?.stage).toBe('plateau');
+    expect(plateau?.shouldSwitch).toBe(true);
+    expect(plateau?.tiers).toHaveLength(3);
+
+    const lowBf = evaluateCarbCycleAdvice({
+      ...common,
+      bodyFatPct: 15.2,
+      weights: [{ date: '2026-12-08', weightKg: 68 }],
+    });
+    expect(lowBf?.stage).toBe('low_bf');
+    expect(lowBf?.shouldSwitch).toBe(true);
+
+    expect(getToday112113Slot('2026-12-01', '2026-12-01').key).toBe('low');
+    expect(getToday112113Slot('2026-12-01', '2026-12-03').key).toBe('mid');
+    expect(getToday112113Slot('2026-12-01', '2026-12-06').key).toBe('high');
+    expect(getToday112113Slot('2026-12-01', '2026-12-07').dayInCycle).toBe(1);
+
+    const brokenPlateau = evaluateCarbCycleAdvice({
+      ...common,
+      dietMode: 'cycle112113',
+      cycleStartDate: '2026-11-24',
+      weights: [
+        { date: '2026-11-24', weightKg: 78.2 },
+        { date: '2026-12-08', weightKg: 77.3 },
+      ],
+    });
+    expect(brokenPlateau?.shouldReturnToDual).toBe(true);
+    expect(brokenPlateau?.badge).toBe('破平台成功');
+
+    const fastIn112113 = evaluateCarbCycleAdvice({
+      ...common,
+      dietMode: 'cycle112113',
+      cycleStartDate: '2026-12-01',
+      weights: [
+        { date: '2026-12-01', weightKg: 78.2 },
+        { date: '2026-12-08', weightKg: 76.7 },
+      ],
+    });
+    expect(fastIn112113?.shouldReturnToDual).toBe(true);
+    expect(fastIn112113?.stage).toBe('fast_drop');
   });
 });

@@ -1,4 +1,4 @@
-import { BarChart3, Clock, Dumbbell, Settings } from 'lucide-react';
+import { BarChart3, Clock, Dumbbell, User } from 'lucide-react';
 
 export type TabId = 'log' | 'trends' | 'history' | 'settings';
 
@@ -11,7 +11,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Dumbbell }> = [
   { id: 'log', label: '记录', icon: Dumbbell },
   { id: 'trends', label: '趋势', icon: BarChart3 },
   { id: 'history', label: '历史', icon: Clock },
-  { id: 'settings', label: '我的', icon: Settings },
+  { id: 'settings', label: '我的', icon: User },
 ];
 
 export function BottomNav({ active, onChange }: BottomNavProps) {

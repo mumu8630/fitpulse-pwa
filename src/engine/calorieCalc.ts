@@ -1,4 +1,4 @@
-import type { ActivityLevel, FitnessGoal, UserProfile, WorkoutItem } from '../db/types';
+import type { ActivityLevel, DietMode, FitnessGoal, UserProfile, WorkoutItem } from '../db/types';
 import { BUILTIN_EXERCISES, defaultDefForMuscleGroup, type ExerciseDef } from './exercises';
 
 export function calculateItemCalories(
@@ -140,6 +140,7 @@ export function recommendCalorieGoals(input: {
   fatGrams: number;
   fiberGrams: number;
   effectiveTdee: number;
+  baseIntakeKcal: number;
   intakeKcal: number;
   dailyDeficitKcal: number;
   macroPct: { carbs: number; protein: number; fat: number };
@@ -363,6 +364,7 @@ export function recommendCalorieGoals(input: {
     fatGrams,
     fiberGrams,
     effectiveTdee,
+    baseIntakeKcal,
     intakeKcal,
     dailyDeficitKcal,
     macroPct: { carbs: carbsPct, protein: proteinPct, fat: fatPct },
@@ -376,4 +378,235 @@ export function recommendCalorieGoals(input: {
     formulaText: `BMR ${bmr} × ${pct}%（${bmiLabel}/${goalLabel}）≈ ${dailyKcalGoal} kcal`,
     tip: `BMI ${bmi}（${bmiLabel}）· 基础代谢 ${bmr} kcal · 推荐每日 ${dailyKcalGoal} kcal`,
   };
+}
+
+export interface CarbCycleTier {
+  key: 'low' | 'mid' | 'high';
+  label: '低碳日' | '中碳日' | '高碳日';
+  daysLabel: string;
+  kcal: number;
+  carbsGrams: number;
+  proteinGrams: number;
+  fatGrams: number;
+  fiberGrams: number;
+  macroPct: { carbs: number; protein: number; fat: number };
+}
+
+export interface CarbCycleAdvice {
+  stage: 'steady' | 'plateau' | 'low_bf' | 'fast_drop';
+  shouldSwitch: boolean;
+  shouldReturnToDual?: boolean;
+  badge: string;
+  headline: string;
+  reason: string;
+  tiers: CarbCycleTier[];
+}
+
+function daysBetweenDateStr(a: string, b: string): number {
+  const [ay, am, ad] = a.split('-').map(Number);
+  const [by, bm, bd] = b.split('-').map(Number);
+  return Math.round((Date.UTC(by, bm - 1, bd) - Date.UTC(ay, am - 1, ad)) / 86400000);
+}
+
+export function evaluateCarbCycleAdvice(input: {
+  weights: Array<{ date: string; weightKg: number }>;
+  weightKg: number;
+  leanMassKg: number;
+  bodyFatPct: number;
+  sex: 'male' | 'female';
+  fitnessGoal?: FitnessGoal;
+  dietMode?: DietMode;
+  cycleStartDate?: string;
+  baseIntakeKcal: number;
+  bmr: number;
+}): CarbCycleAdvice | null {
+  const goal = input.fitnessGoal ?? 'maintain';
+  if (goal !== 'cut') return null;
+
+  const lean = Math.max(30, input.leanMassKg);
+  const lowKcal = Math.max(Math.round(input.bmr * 0.86), input.baseIntakeKcal - 180);
+  const midKcal = input.baseIntakeKcal + 40;
+  const highKcal = input.baseIntakeKcal + 260;
+
+  const lowProtein = Math.round(lean * 2.35);
+  const midProtein = Math.round(lean * 2.2);
+  const highProtein = Math.round(lean * 2.15);
+
+  const lowFat = Math.max(42, Math.round(lean * 0.85));
+  const midFat = Math.max(38, Math.round(lean * 0.68));
+  const highFat = Math.max(32, Math.round(lean * 0.52));
+
+  const makeTier = (
+    key: 'low' | 'mid' | 'high',
+    label: '低碳日' | '中碳日' | '高碳日',
+    daysLabel: string,
+    kcal: number,
+    carbsMin: number,
+    proteinGrams: number,
+    fatGrams: number,
+  ): CarbCycleTier => {
+    const carbsGrams = Math.max(carbsMin, Math.round((kcal - proteinGrams * 4 - fatGrams * 9) / 4));
+    const cCal = carbsGrams * 4;
+    const pCal = proteinGrams * 4;
+    const fCal = fatGrams * 9;
+    const tot = Math.max(1, cCal + pCal + fCal);
+    const carbsPct = Math.round((cCal / tot) * 100);
+    const proteinPct = Math.round((pCal / tot) * 100);
+    const fatPct = Math.max(0, 100 - carbsPct - proteinPct);
+    const fiberGrams = Math.min(38, Math.max(24, Math.round((kcal / 1000) * 15) + (key === 'low' ? 2 : 0)));
+    return {
+      key,
+      label,
+      daysLabel,
+      kcal,
+      carbsGrams,
+      proteinGrams,
+      fatGrams,
+      fiberGrams,
+      macroPct: { carbs: carbsPct, protein: proteinPct, fat: fatPct },
+    };
+  };
+
+  const tiers: CarbCycleTier[] = [
+    makeTier('low', '低碳日', '4天/轮 (1-1-·-1-1-·)', lowKcal, 70, lowProtein, lowFat),
+    makeTier('mid', '中碳日', '1天/轮 (中强度力量)', midKcal, 90, midProtein, midFat),
+    makeTier('high', '高碳日', '1天/轮 (练腿/回碳)', highKcal, 120, highProtein, highFat),
+  ];
+
+  const sorted = [...input.weights]
+    .filter((w) => Number.isFinite(w.weightKg) && w.weightKg > 0)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  if (input.dietMode === 'cycle112113' && sorted.length >= 2) {
+    const latest = sorted[sorted.length - 1];
+    const cycleWeights = input.cycleStartDate
+      ? sorted.filter((w) => w.date >= input.cycleStartDate!)
+      : sorted.filter((w) => daysBetweenDateStr(w.date, latest.date) <= 21);
+    if (cycleWeights.length >= 2) {
+      const cycleSpan = daysBetweenDateStr(
+        cycleWeights[0].date,
+        cycleWeights[cycleWeights.length - 1].date,
+      );
+      const cycleDropKg =
+        cycleWeights[0].weightKg - cycleWeights[cycleWeights.length - 1].weightKg;
+      const cycleDropJin = Number((cycleDropKg * 2).toFixed(1));
+      if (cycleSpan >= 6 && (cycleDropKg / cycleSpan) * 7 > 1.1) {
+        return {
+          stage: 'fast_drop',
+          shouldSwitch: false,
+          shouldReturnToDual: true,
+          badge: '建议切回双日',
+          headline: `112113 期间掉秤偏快（约 ${((cycleDropKg / cycleSpan) * 14).toFixed(1)} 斤/周），建议切回双日防掉肌`,
+          reason: '每周掉重超过 2.2 斤容易流失肌肉与精力，切回双日循环保证训练日碳水更稳妥。',
+          tiers,
+        };
+      }
+      if (cycleSpan >= 12 && cycleDropKg >= 0.6) {
+        return {
+          stage: 'steady',
+          shouldSwitch: false,
+          shouldReturnToDual: true,
+          badge: '破平台成功',
+          headline: `已破平台瘦 ${cycleDropJin} 斤，可切回双日循环更轻松`,
+          reason: `112113 已执行 ${cycleSpan} 天且体重重新稳步下降，平台期已打破，切回双日循环更好长期坚持。`,
+          tiers,
+        };
+      }
+    }
+  }
+
+  const lowBfThreshold = input.sex === 'male' ? 16 : 23;
+  if (input.bodyFatPct <= lowBfThreshold) {
+    return {
+      stage: 'low_bf',
+      shouldSwitch: true,
+      badge: '体脂冲刺期',
+      headline: '体脂已达精细塑形区，建议切到 112113 碳循环',
+      reason: `当前体脂约 ${input.bodyFatPct}%（低于 ${lowBfThreshold}%），用 6 天高低碳波动循环（低-低-中-低-低-高）更能保住代谢与腹肌线条。`,
+      tiers,
+    };
+  }
+
+  if (sorted.length >= 2) {
+    const latest = sorted[sorted.length - 1];
+    const recent = sorted.filter((w) => daysBetweenDateStr(w.date, latest.date) <= 21);
+    const spanDays = recent.length >= 2 ? daysBetweenDateStr(recent[0].date, latest.date) : 0;
+
+    if (recent.length >= 3 && spanDays >= 12) {
+      const midIdx = Math.floor(recent.length / 2);
+      const earlySlice = recent.slice(0, midIdx);
+      const lateSlice = recent.slice(midIdx);
+      const earlyAvg = earlySlice.reduce((s, w) => s + w.weightKg, 0) / earlySlice.length;
+      const lateAvg = lateSlice.reduce((s, w) => s + w.weightKg, 0) / lateSlice.length;
+      const dropKg = earlyAvg - lateAvg;
+      const dropJin = Number((dropKg * 2).toFixed(1));
+
+      if (dropKg < 0.3) {
+        return {
+          stage: 'plateau',
+          shouldSwitch: true,
+          badge: '检测到平台期',
+          headline: `近 ${spanDays} 天体重停滞，建议切换 112113 碳循环破平台`,
+          reason: `近 ${spanDays} 天体重净变化仅 ${dropJin >= 0 ? `-${dropJin}` : `+${Math.abs(dropJin)}`} 斤（不足 0.6 斤），用 6 天高低碳波动重新拉升代谢。`,
+          tiers,
+        };
+      }
+    }
+
+    if (recent.length >= 2 && spanDays >= 7) {
+      const dropKg = recent[0].weightKg - latest.weightKg;
+      const weeklyLossKg = (dropKg / spanDays) * 7;
+      if (weeklyLossKg > 1.1) {
+        return {
+          stage: 'fast_drop',
+          shouldSwitch: false,
+          badge: '掉秤偏快',
+          headline: `近期约掉 ${(weeklyLossKg * 2).toFixed(1)} 斤/周，可补 1 天高碳防掉肌`,
+          reason: '每周掉重超过 2.2 斤容易流失肌肉与精力，练腿或高强度日可按右侧「高碳日」多补一碗主食稳住力量。',
+          tiers,
+        };
+      }
+    }
+
+    if (recent.length >= 2 && spanDays >= 3 && recent[0].weightKg - latest.weightKg >= 0.2) {
+      const lostJin = Number(((recent[0].weightKg - latest.weightKg) * 2).toFixed(1));
+      return {
+        stage: 'steady',
+        shouldSwitch: false,
+        badge: '监测正常',
+        headline: `近 ${spanDays} 天稳步瘦 ${lostJin} 斤 · 当前双日循环最佳`,
+        reason: `连续 12 天掉重不足 0.6 斤（平台期）或体脂降到 ${lowBfThreshold}% 以下时，会自动提醒切到 112113 碳循环。`,
+        tiers,
+      };
+    }
+  }
+
+  return {
+    stage: 'steady',
+    shouldSwitch: false,
+    badge: '监测中',
+    headline: '体重自动监测中 · 当前双日循环最佳',
+    reason: `连续 12 天掉重不足 0.6 斤（平台期）或体脂降到 ${lowBfThreshold}% 以下时，会自动提醒切到 112113 碳循环。`,
+    tiers,
+  };
+}
+
+const CYCLE_112113_SEQ: Array<'low' | 'mid' | 'high'> = ['low', 'low', 'mid', 'low', 'low', 'high'];
+const CYCLE_112113_LABELS: Record<'low' | 'mid' | 'high', '低碳日' | '中碳日' | '高碳日'> = {
+  low: '低碳日',
+  mid: '中碳日',
+  high: '高碳日',
+};
+
+export function getToday112113Slot(
+  startDateStr?: string,
+  todayStr?: string,
+): { dayInCycle: number; key: 'low' | 'mid' | 'high'; label: '低碳日' | '中碳日' | '高碳日' } {
+  if (!startDateStr || !todayStr) {
+    return { dayInCycle: 1, key: 'low', label: '低碳日' };
+  }
+  const diff = Math.max(0, daysBetweenDateStr(startDateStr, todayStr));
+  const idx = diff % 6;
+  const key = CYCLE_112113_SEQ[idx];
+  return { dayInCycle: idx + 1, key, label: CYCLE_112113_LABELS[key] };
 }
