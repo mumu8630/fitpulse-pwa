@@ -121,6 +121,7 @@ export function recommendCalorieGoals(input: {
   dayType?: 'train' | 'rest';
   recentAvgBurnKcal?: number;
   recentActiveDays?: number;
+  recentSpanDays?: number;
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
@@ -147,7 +148,7 @@ export function recommendCalorieGoals(input: {
     badge: string;
     detail: string;
     tone: 'emerald' | 'indigo' | 'slate';
-    sourceLabel: '近14天实测' | '按计划估算';
+    sourceLabel: string;
   };
   idealWeightMin: number;
   idealWeightMax: number;
@@ -292,7 +293,8 @@ export function recommendCalorieGoals(input: {
   const dailyTotalOut = hasRealBurn
     ? tdee + input.recentAvgBurnKcal!
     : tdee + (dailyKcalGoal * days) / 7;
-  const sourceLabel: '近14天实测' | '按计划估算' = hasRealBurn ? '近14天实测' : '按计划估算';
+  const spanDays = Math.min(14, Math.max(1, Math.round(input.recentSpanDays ?? 14)));
+  const sourceLabel = hasRealBurn ? `近${spanDays}天实测` : '按计划估算';
 
   const trainIntake = baseIntakeKcal + 100;
   const restIntake = Math.max(restFloor, baseIntakeKcal - 150);
@@ -304,7 +306,7 @@ export function recommendCalorieGoals(input: {
     badge: string;
     detail: string;
     tone: 'emerald' | 'indigo' | 'slate';
-    sourceLabel: '近14天实测' | '按计划估算';
+    sourceLabel: string;
   };
   if (goal === 'cut' || dailyNetDeficit >= 150) {
     const safeDeficit = Math.max(150, dailyNetDeficit);

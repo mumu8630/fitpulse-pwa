@@ -1,6 +1,9 @@
 import {
   ChevronDown,
   ChevronUp,
+  Cloud,
+  CloudDownload,
+  CloudUpload,
   Database,
   Download,
   Mic,
@@ -21,12 +24,20 @@ import {
 } from '../db/database';
 import type { UserProfile } from '../db/types';
 import { testAiConnection } from '../engine/aiParser';
+import {
+  loadCloudSyncConfig,
+  pullCloudBackup,
+  pushCloudBackup,
+  saveCloudSyncConfig,
+} from '../engine/cloudSync';
 
 interface SettingsPageProps {
   profile: UserProfile;
   todayDayType?: 'train' | 'rest';
   recentAvgBurnKcal?: number;
   recentActiveDays?: number;
+  recentSpanDays?: number;
+  cumulativeLostJin?: number;
   onUpdateProfile: (patch: Partial<UserProfile>, toastMsg?: string) => Promise<void>;
   onNotify?: (msg: string) => void;
   onRefreshAll: () => Promise<void>;
@@ -75,6 +86,8 @@ export function SettingsPage({
   todayDayType = 'train',
   recentAvgBurnKcal,
   recentActiveDays,
+  recentSpanDays,
+  cumulativeLostJin,
   onUpdateProfile,
   onNotify,
   onRefreshAll,
@@ -87,6 +100,9 @@ export function SettingsPage({
   const [savedMsg, setSavedMsg] = useState<string | null>(null);
   const [savedSection, setSavedSection] = useState<'profile' | 'goals' | 'ai' | 'stt' | null>(null);
   const [aiTestResult, setAiTestResult] = useState<string | null>(null);
+  const [cloudCfg, setCloudCfg] = useState(loadCloudSyncConfig);
+  const [cloudBusy, setCloudBusy] = useState(false);
+  const [cloudNote, setCloudNote] = useState<string | null>(null);
 
   const handleNumericChange = (key: NumericKey, raw: string, opts?: { optional?: boolean }) => {
     setNumInputs((prev) => ({ ...prev, [key]: raw }));
@@ -385,6 +401,8 @@ export function SettingsPage({
         todayDayType={todayDayType}
         recentAvgBurnKcal={recentAvgBurnKcal}
         recentActiveDays={recentActiveDays}
+        recentSpanDays={recentSpanDays}
+        cumulativeLostJin={cumulativeLostJin}
         waistCm={form.waistCm}
         neckCm={form.neckCm}
         hipCm={form.hipCm}
@@ -633,6 +651,99 @@ export function SettingsPage({
             {savedSection === 'stt' ? '✓ 已保存' : '保存语音配置'}
           </button>
         </div>
+      </section>
+
+      {/* Cloud Sync Anti-Loss Backup (Cloudflare KV) */}
+      <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
+            <Cloud className="w-4 h-4 text-sky-500" />
+            云端防丢失备份
+          </h2>
+          <button
+            type="button"
+            onClick={() => {
+              const next = { ...cloudCfg, autoSync: !cloudCfg.autoSync };
+              setCloudCfg(next);
+              saveCloudSyncConfig(next);
+            }}
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-colors ${
+              cloudCfg.autoSync
+                ? 'bg-emerald-500 text-white'
+                : 'bg-slate-100 text-slate-500'
+            }`}
+          >
+            自动同步 {cloudCfg.autoSync ? '开' : '关'}
+          </button>
+        </div>
+
+        <p className="text-xs text-slate-500 leading-relaxed">
+          设置一个你的专属同步口令，数据会加密备份到你的 Cloudflare 云端；清理缓存或换新手机时输入同一口令即可一键找回。
+        </p>
+
+        <input
+          type="password"
+          value={cloudCfg.syncKey}
+          onChange={(e) => {
+            const next = { ...cloudCfg, syncKey: e.target.value };
+            setCloudCfg(next);
+            saveCloudSyncConfig(next);
+          }}
+          placeholder="输入至少 4 位专属同步口令（如手机号或自定义密码）"
+          className="w-full rounded-xl border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-900 focus:bg-white focus:border-sky-400 focus:outline-none"
+        />
+
+        <div className="grid grid-cols-2 gap-2 text-xs">
+          <button
+            type="button"
+            disabled={cloudBusy}
+            onClick={async () => {
+              setCloudBusy(true);
+              setCloudNote(null);
+              const res = await pushCloudBackup(cloudCfg.syncKey);
+              setCloudBusy(false);
+              setCloudCfg(loadCloudSyncConfig());
+              setCloudNote(res.message);
+              if (res.ok) onNotify?.('已同步备份到云端');
+            }}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 disabled:opacity-50 text-white py-2.5 font-semibold"
+          >
+            <CloudUpload className="w-4 h-4" />
+            立即备份到云端
+          </button>
+          <button
+            type="button"
+            disabled={cloudBusy}
+            onClick={async () => {
+              setCloudBusy(true);
+              setCloudNote(null);
+              const res = await pullCloudBackup(cloudCfg.syncKey);
+              setCloudBusy(false);
+              if (res.ok) {
+                setCloudCfg(loadCloudSyncConfig());
+                await onRefreshAll();
+                onNotify?.(res.message);
+              }
+              setCloudNote(res.message);
+            }}
+            className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-50 text-sky-700 py-2.5 font-semibold"
+          >
+            <CloudDownload className="w-4 h-4" />
+            从云端恢复
+          </button>
+        </div>
+
+        {(cloudNote || cloudCfg.lastSyncedAt) && (
+          <p className="text-[11px] text-slate-500 tabular-nums">
+            {cloudNote ??
+              `上次同步：${new Date(cloudCfg.lastSyncedAt!).toLocaleString('zh-CN', {
+                month: 'numeric',
+                day: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}`}
+          </p>
+        )}
       </section>
 
       {/* Backup & Demo Data */}

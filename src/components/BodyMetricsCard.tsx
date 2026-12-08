@@ -15,6 +15,8 @@ interface BodyMetricsCardProps {
   todayDayType?: 'train' | 'rest';
   recentAvgBurnKcal?: number;
   recentActiveDays?: number;
+  recentSpanDays?: number;
+  cumulativeLostJin?: number;
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
@@ -86,6 +88,8 @@ export function BodyMetricsCard({
   todayDayType = 'train',
   recentAvgBurnKcal,
   recentActiveDays,
+  recentSpanDays,
+  cumulativeLostJin = 0,
   waistCm,
   neckCm,
   hipCm,
@@ -141,6 +145,7 @@ export function BodyMetricsCard({
     dayType: viewDayType,
     recentAvgBurnKcal,
     recentActiveDays,
+    recentSpanDays,
     waistCm,
     neckCm,
     hipCm,
@@ -309,9 +314,14 @@ export function BodyMetricsCard({
       {/* Card 2: Independent Daily Nutrition Plan Card */}
       <section className="rounded-3xl bg-white border border-slate-200/90 p-4 shadow-xs space-y-3.5">
         <div className="flex items-center justify-between gap-2">
-          <div className="flex items-center gap-1.5">
+          <div className="flex items-center gap-1.5 flex-wrap">
             <Utensils className="w-4 h-4 text-amber-500" />
             <h2 className="text-sm font-bold text-slate-900">今日饮食方案</h2>
+            {cumulativeLostJin >= 0.5 && (
+              <span className="rounded-full bg-amber-50 border border-amber-200/80 px-2 py-0.5 text-[10px] font-bold text-amber-700 tabular-nums">
+                🏆 已瘦 {cumulativeLostJin} 斤
+              </span>
+            )}
           </div>
           <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px]">
             {(
@@ -353,9 +363,7 @@ export function BodyMetricsCard({
 
           <div className={`rounded-2xl border px-3 py-2 text-right shrink-0 ${projStyle}`}>
             <p className="text-xs font-bold tabular-nums leading-tight">{rec.projection.badge}</p>
-            <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">
-              {rec.projection.detail} · {rec.projection.sourceLabel}
-            </p>
+            <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">{rec.projection.detail}</p>
           </div>
         </div>
 

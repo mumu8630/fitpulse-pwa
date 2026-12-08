@@ -294,22 +294,25 @@ export interface BackupPayload {
   workouts: WorkoutLog[];
   weights: WeightLog[];
   customExercises: CustomExercise[];
+  plans?: WorkoutPlan[];
 }
 
 export async function exportBackupJson(): Promise<string> {
-  const [profile, workouts, weights, customExercises] = await Promise.all([
+  const [profile, workouts, weights, customExercises, plans] = await Promise.all([
     getOrInitProfile(),
     getAllWorkouts(),
     getAllWeights(),
     getCustomExercises(),
+    db.plans.toArray(),
   ]);
   const payload: BackupPayload = {
-    version: 1,
+    version: 2,
     exportedAt: new Date().toISOString(),
     profile,
     workouts,
     weights,
     customExercises,
+    plans,
   };
   return JSON.stringify(payload, null, 2);
 }
@@ -319,7 +322,7 @@ export async function importBackupJson(jsonText: string): Promise<{ workouts: nu
   if (!parsed || !Array.isArray(parsed.workouts)) {
     throw new Error('无效的备份文件格式');
   }
-  await db.transaction('rw', db.workouts, db.weights, db.profile, db.customExercises, async () => {
+  await db.transaction('rw', db.workouts, db.weights, db.profile, db.customExercises, db.plans, async () => {
     if (parsed.profile) {
       await db.profile.put({
         ...DEFAULT_PROFILE,
@@ -335,6 +338,9 @@ export async function importBackupJson(jsonText: string): Promise<{ workouts: nu
     }
     if (parsed.customExercises?.length) {
       await db.customExercises.bulkPut(parsed.customExercises);
+    }
+    if (parsed.plans?.length) {
+      await db.plans.bulkPut(parsed.plans);
     }
   });
   return {
