@@ -20,6 +20,7 @@ import {
 } from './db/database';
 import type { CustomExercise, UserProfile, WeightLog, WorkoutLog, WorkoutPlan } from './db/types';
 import { parseSyncHash } from './engine/huaweiSync';
+import { resolveScheduleForDate } from './engine/planParser';
 import { HistoryPage } from './pages/HistoryPage';
 import { LogPage } from './pages/LogPage';
 import { SettingsPage } from './pages/SettingsPage';
@@ -157,6 +158,12 @@ export function App() {
     showToast(toastMsg || '设置已保存');
   };
 
+  const today = todayDateStr();
+  const todayHasWorkout = workouts.some((w) => w.date === today && w.totalKcal > 0);
+  const todaySchedule = resolveScheduleForDate(today, plan);
+  const todayDayType: 'train' | 'rest' =
+    !todayHasWorkout && todaySchedule.status === 'rest' ? 'rest' : 'train';
+
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900">
       <SyncToast message={syncMessage} onDismiss={() => setSyncMessage(null)} />
@@ -197,6 +204,7 @@ export function App() {
             {tab === 'settings' && (
               <SettingsPage
                 profile={profile}
+                todayDayType={todayDayType}
                 onUpdateProfile={handleUpdateProfile}
                 onNotify={showToast}
                 onRefreshAll={async () => {

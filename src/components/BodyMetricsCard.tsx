@@ -1,5 +1,5 @@
-import { RotateCw, Sparkles } from 'lucide-react';
-import { useState } from 'react';
+import { RotateCw, Sparkles, Utensils } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import Body from 'react-muscle-highlighter';
 import type { ActivityLevel, FitnessGoal } from '../db/types';
 import { recommendCalorieGoals } from '../engine/calorieCalc';
@@ -12,11 +12,66 @@ interface BodyMetricsCardProps {
   age?: number;
   fitnessGoal?: FitnessGoal;
   activityLevel?: ActivityLevel;
+  todayDayType?: 'train' | 'rest';
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
   onApplyGoals: (dailyKcalGoal: number, weeklyKcalGoal: number) => void;
 }
+
+type NutrientKey = 'carbs' | 'protein' | 'fat' | 'fiber';
+
+const NUTRIENT_INFO: Record<
+  NutrientKey,
+  { shortRole: string; title: string; desc: string; foods: string; boxCls: string; titleCls: string }
+> = {
+  carbs: {
+    shortRole: '供能',
+    title: '碳水化合物 · 训练燃料',
+    desc: '提供举铁和日常精力、防止头晕乏力，还能保护蛋白质不被当成能量消耗掉。',
+    foods: '推荐：杂粮饭、燕麦、红薯、玉米、全麦面包、香蕉',
+    boxCls: 'bg-amber-50/80 border-amber-200/80',
+    titleCls: 'text-amber-800',
+  },
+  protein: {
+    shortRole: '修肌',
+    title: '蛋白质 · 保肌抗饿',
+    desc: '修复训练撕裂的肌纤维、减脂期保住肌肉不掉代谢，而且饱腹感极强。',
+    foods: '推荐：鸡胸肉、鸡蛋、瘦牛肉、鱼虾、无糖酸奶、豆腐',
+    boxCls: 'bg-indigo-50/80 border-indigo-200/80',
+    titleCls: 'text-indigo-800',
+  },
+  fat: {
+    shortRole: '护激素',
+    title: '优质脂肪 · 稳激素',
+    desc: '维持正常内分泌与激素水平、保护关节并帮助维生素吸收，减脂也不能吃成零。',
+    foods: '推荐：鸡蛋黄、每日一小把坚果、牛油果、橄榄油、深海鱼',
+    boxCls: 'bg-rose-50/80 border-rose-200/80',
+    titleCls: 'text-rose-800',
+  },
+  fiber: {
+    shortRole: '促代谢',
+    title: '膳食纤维 · 稳血糖',
+    desc: '减缓餐后血糖飙升、显著拉长饱腹时间、促进肠道蠕动预防便秘。',
+    foods: '推荐：西兰花、菠菜、黄瓜、菌菇、芹菜、燕麦、苹果',
+    boxCls: 'bg-emerald-50/80 border-emerald-200/80',
+    titleCls: 'text-emerald-800',
+  },
+};
+
+const TRAIN_TIPS = [
+  '练前 1 小时吃半根香蕉或 1 片全麦面包，举铁更有劲',
+  '练后 1 小时内优先补足蛋白质（鸡胸/蛋/牛肉），恢复更快',
+  '训练日主食放心吃，碳水会优先补充肌糖原而不是囤脂',
+  '每餐先吃蔬菜再吃肉蛋最后吃主食，控糖稳脂更轻松',
+];
+
+const REST_TIPS = [
+  '休息日主食比训练日减 1/3，把胃留给绿叶菜和优质蛋白',
+  '晚餐想抗饿可以多配一盘清炒西兰花或菌菇，低卡超顶饱',
+  '休息日避开奶茶、油炸和精制甜食，血糖平稳最利刷脂',
+  '烹饪尽量少油少酱，每日一小把原味坚果补充优质脂肪',
+];
 
 export function BodyMetricsCard({
   heightCm,
@@ -26,12 +81,51 @@ export function BodyMetricsCard({
   age,
   fitnessGoal,
   activityLevel,
+  todayDayType = 'train',
   waistCm,
   neckCm,
   hipCm,
   onApplyGoals,
 }: BodyMetricsCardProps) {
   const [side, setSide] = useState<'front' | 'back'>('front');
+  const [viewDayType, setViewDayType] = useState<'train' | 'rest'>(todayDayType);
+  const [activeNutrient, setActiveNutrient] = useState<NutrientKey | null>(null);
+  const [tipIdx, setTipIdx] = useState(0);
+  const [noTransition, setNoTransition] = useState(false);
+
+  useEffect(() => {
+    setViewDayType(todayDayType);
+  }, [todayDayType]);
+
+  const activeTips = viewDayType === 'train' ? TRAIN_TIPS : REST_TIPS;
+
+  useEffect(() => {
+    setNoTransition(true);
+    setTipIdx(0);
+  }, [viewDayType]);
+
+  useEffect(() => {
+    if (!noTransition) return;
+    let raf2 = 0;
+    const raf1 = window.requestAnimationFrame(() => {
+      raf2 = window.requestAnimationFrame(() => {
+        setNoTransition(false);
+      });
+    });
+    return () => {
+      window.cancelAnimationFrame(raf1);
+      window.cancelAnimationFrame(raf2);
+    };
+  }, [noTransition]);
+
+  useEffect(() => {
+    if (activeNutrient !== null) return;
+    const id = window.setInterval(() => {
+      setTipIdx((i) => (i >= activeTips.length ? activeTips.length : i + 1));
+    }, 4500);
+    return () => window.clearInterval(id);
+  }, [activeNutrient, activeTips.length]);
+
   const rec = recommendCalorieGoals({
     weightKg,
     heightCm,
@@ -40,6 +134,7 @@ export function BodyMetricsCard({
     age,
     fitnessGoal,
     activityLevel,
+    dayType: viewDayType,
     waistCm,
     neckCm,
     hipCm,
@@ -54,8 +149,16 @@ export function BodyMetricsCard({
           ? 'text-amber-400'
           : 'text-rose-400';
 
+  const projStyle =
+    rec.projection.tone === 'emerald'
+      ? 'bg-emerald-50 border-emerald-200/80 text-emerald-800'
+      : rec.projection.tone === 'indigo'
+        ? 'bg-indigo-50 border-indigo-200/80 text-indigo-800'
+        : 'bg-slate-100 border-slate-200 text-slate-700';
+
   return (
-    <section className="rounded-3xl bg-white border border-slate-200/90 p-4 shadow-xs space-y-3">
+    <div className="space-y-4">
+      <section className="rounded-3xl bg-white border border-slate-200/90 p-4 shadow-xs space-y-3">
       {/* Top Sleek Dark Status Capsule */}
       <div className="flex items-center justify-between gap-2">
         <div className="inline-flex items-center gap-2 rounded-full bg-slate-900 text-white px-3.5 py-1.5 text-xs shadow-sm">
@@ -196,5 +299,173 @@ export function BodyMetricsCard({
         </button>
       </div>
     </section>
+
+      {/* Card 2: Independent Daily Nutrition Plan Card */}
+      <section className="rounded-3xl bg-white border border-slate-200/90 p-4 shadow-xs space-y-3.5">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex items-center gap-1.5">
+            <Utensils className="w-4 h-4 text-amber-500" />
+            <h2 className="text-sm font-bold text-slate-900">今日饮食方案</h2>
+          </div>
+          <div className="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px]">
+            {(
+              [
+                ['train', '训练日'],
+                ['rest', '休息日'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setViewDayType(id)}
+                className={`px-2.5 py-1 rounded-lg font-semibold transition-all inline-flex items-center gap-1 ${
+                  viewDayType === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                {todayDayType === id && (
+                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 shrink-0" />
+                )}
+                <span>{label}</span>
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Hero Calories + Date Milestone */}
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <div className="flex items-baseline gap-1">
+              <span className="text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
+                {rec.intakeKcal.toLocaleString()}
+              </span>
+              <span className="text-xs font-medium text-slate-500">kcal/天</span>
+            </div>
+            <p className="text-[11px] text-slate-400 mt-0.5">
+              {viewDayType === 'train' ? '训练日中碳补能' : '休息日低碳刷脂'} · 每周{weeklyDaysGoal}练
+            </p>
+          </div>
+
+          <div className={`rounded-2xl border px-3 py-2 text-right shrink-0 ${projStyle}`}>
+            <p className="text-xs font-bold tabular-nums leading-tight">{rec.projection.badge}</p>
+            <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">{rec.projection.detail}</p>
+          </div>
+        </div>
+
+        {/* 3-Color Macro Bar + 4 Soft Metric Tiles */}
+        <div className="space-y-2.5">
+          <div className="h-2 w-full rounded-full bg-slate-100 overflow-hidden flex gap-0.5">
+            <div className="h-full bg-amber-400" style={{ width: `${rec.macroPct.carbs}%` }} />
+            <div className="h-full bg-indigo-500" style={{ width: `${rec.macroPct.protein}%` }} />
+            <div className="h-full bg-rose-400" style={{ width: `${rec.macroPct.fat}%` }} />
+          </div>
+
+          <div className="grid grid-cols-4 gap-2 text-center">
+            <button
+              type="button"
+              onClick={() => setActiveNutrient((prev) => (prev === 'carbs' ? null : 'carbs'))}
+              className={`rounded-2xl bg-amber-50/70 py-2.5 px-1 transition-all ${
+                activeNutrient === 'carbs' ? 'ring-2 ring-amber-400' : 'hover:bg-amber-50'
+              }`}
+            >
+              <p className="text-[10px] font-medium text-amber-800/70">碳水</p>
+              <p className="text-sm font-extrabold text-amber-600 tabular-nums mt-0.5">
+                {rec.carbsGrams}g
+              </p>
+              <p className="text-[10px] text-amber-700/70 tabular-nums">
+                {NUTRIENT_INFO.carbs.shortRole} {rec.macroPct.carbs}%
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveNutrient((prev) => (prev === 'protein' ? null : 'protein'))}
+              className={`rounded-2xl bg-indigo-50/70 py-2.5 px-1 transition-all ${
+                activeNutrient === 'protein' ? 'ring-2 ring-indigo-400' : 'hover:bg-indigo-50'
+              }`}
+            >
+              <p className="text-[10px] font-medium text-indigo-800/70">蛋白质</p>
+              <p className="text-sm font-extrabold text-indigo-600 tabular-nums mt-0.5">
+                {rec.proteinGrams}g
+              </p>
+              <p className="text-[10px] text-indigo-700/70 tabular-nums">
+                {NUTRIENT_INFO.protein.shortRole} {rec.macroPct.protein}%
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveNutrient((prev) => (prev === 'fat' ? null : 'fat'))}
+              className={`rounded-2xl bg-rose-50/70 py-2.5 px-1 transition-all ${
+                activeNutrient === 'fat' ? 'ring-2 ring-rose-400' : 'hover:bg-rose-50'
+              }`}
+            >
+              <p className="text-[10px] font-medium text-rose-800/70">脂肪</p>
+              <p className="text-sm font-extrabold text-rose-500 tabular-nums mt-0.5">
+                {rec.fatGrams}g
+              </p>
+              <p className="text-[10px] text-rose-700/70 tabular-nums">
+                {NUTRIENT_INFO.fat.shortRole} {rec.macroPct.fat}%
+              </p>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveNutrient((prev) => (prev === 'fiber' ? null : 'fiber'))}
+              className={`rounded-2xl bg-emerald-50/70 py-2.5 px-1 transition-all ${
+                activeNutrient === 'fiber' ? 'ring-2 ring-emerald-400' : 'hover:bg-emerald-50'
+              }`}
+            >
+              <p className="text-[10px] font-medium text-emerald-800/70">膳食纤维</p>
+              <p className="text-sm font-extrabold text-emerald-600 tabular-nums mt-0.5">
+                {rec.fiberGrams}g
+              </p>
+              <p className="text-[10px] text-emerald-700/70">
+                {NUTRIENT_INFO.fiber.shortRole}
+              </p>
+            </button>
+          </div>
+        </div>
+
+        {activeNutrient ? (
+          <div className={`rounded-2xl border p-3 space-y-1 text-xs ${NUTRIENT_INFO[activeNutrient].boxCls}`}>
+            <p className={`font-bold ${NUTRIENT_INFO[activeNutrient].titleCls}`}>
+              {NUTRIENT_INFO[activeNutrient].title}
+            </p>
+            <p className="text-[11px] text-slate-600 leading-relaxed">
+              {NUTRIENT_INFO[activeNutrient].desc}
+            </p>
+            <p className="text-[11px] text-slate-500 font-medium">
+              {NUTRIENT_INFO[activeNutrient].foods}
+            </p>
+          </div>
+        ) : (
+          <div className="flex items-center justify-between gap-2 text-[11px] text-slate-400">
+            <button
+              type="button"
+              onClick={() =>
+                setTipIdx((i) => (i >= activeTips.length ? activeTips.length : i + 1))
+              }
+              className="flex-1 min-w-0 h-5 overflow-hidden text-left"
+              title="点击切换下一条"
+            >
+              <div
+                onTransitionEnd={() => {
+                  if (tipIdx >= activeTips.length) {
+                    setNoTransition(true);
+                    setTipIdx(0);
+                  }
+                }}
+                className={noTransition ? '' : 'transition-transform duration-500 ease-out'}
+                style={{ transform: `translateY(-${tipIdx * 20}px)` }}
+              >
+                {[...activeTips, activeTips[0]].map((tip, idx) => (
+                  <p key={`${idx}-${tip}`} className="h-5 leading-5 truncate">
+                    {tip}
+                  </p>
+                ))}
+              </div>
+            </button>
+            <span className="shrink-0 text-[10px] text-slate-300">点营养块看作用</span>
+          </div>
+        )}
+      </section>
+    </div>
   );
 }

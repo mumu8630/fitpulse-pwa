@@ -105,4 +105,49 @@ describe('calorieCalc', () => {
     expect(cut.dailyKcalGoal).toBeGreaterThan(bulk.dailyKcalGoal);
     expect(bulk.proteinGrams).toBeGreaterThan(cut.proteinGrams);
   });
+
+  it('computes daily intake calories and macro targets (carbs, protein, fat, fiber) by goal & frequency', () => {
+    const base = { weightKg: 70, heightCm: 175, sex: 'male' as const, age: 28, weeklyDaysGoal: 4 };
+    const cut = recommendCalorieGoals({ ...base, fitnessGoal: 'cut' });
+    const maintain = recommendCalorieGoals({ ...base, fitnessGoal: 'maintain' });
+    const bulk = recommendCalorieGoals({ ...base, fitnessGoal: 'bulk' });
+    const highFreq = recommendCalorieGoals({ ...base, fitnessGoal: 'maintain', weeklyDaysGoal: 6 });
+    const lowcarbCut = recommendCalorieGoals({
+      weightKg: 78.4,
+      heightCm: 173,
+      sex: 'male',
+      age: 26,
+      weeklyDaysGoal: 6,
+      fitnessGoal: 'cut',
+      activityLevel: 'sedentary',
+      dietStyle: 'lowcarb',
+    });
+    const balancedCut = recommendCalorieGoals({
+      weightKg: 78.4,
+      heightCm: 173,
+      sex: 'male',
+      age: 26,
+      weeklyDaysGoal: 6,
+      fitnessGoal: 'cut',
+      activityLevel: 'sedentary',
+      dietStyle: 'balanced',
+    });
+
+    expect(cut.intakeKcal).toBeLessThan(maintain.intakeKcal);
+    expect(maintain.intakeKcal).toBeLessThan(bulk.intakeKcal);
+    expect(highFreq.effectiveTdee).toBeGreaterThan(maintain.effectiveTdee);
+    expect(highFreq.proteinGrams).toBeGreaterThan(maintain.proteinGrams);
+    expect(balancedCut.intakeKcal).toBeLessThanOrEqual(1800);
+    expect(balancedCut.fatGrams).toBeLessThanOrEqual(45);
+    expect(lowcarbCut.carbsGrams).toBeLessThan(balancedCut.carbsGrams);
+    expect(lowcarbCut.proteinGrams).toBeGreaterThan(balancedCut.proteinGrams);
+    expect(maintain.fiberGrams).toBeGreaterThanOrEqual(24);
+    expect(maintain.macroPct.carbs + maintain.macroPct.protein + maintain.macroPct.fat).toBe(100);
+
+    const trainDay = recommendCalorieGoals({ ...base, fitnessGoal: 'cut', dayType: 'train' });
+    const restDay = recommendCalorieGoals({ ...base, fitnessGoal: 'cut', dayType: 'rest' });
+    expect(trainDay.intakeKcal).toBeGreaterThan(restDay.intakeKcal);
+    expect(trainDay.carbsGrams).toBeGreaterThan(restDay.carbsGrams);
+    expect(trainDay.projectionText).toContain('预计瘦 1 斤');
+  });
 });

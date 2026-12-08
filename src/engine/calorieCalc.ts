@@ -117,6 +117,8 @@ export function recommendCalorieGoals(input: {
   age?: number;
   fitnessGoal?: FitnessGoal;
   activityLevel?: ActivityLevel;
+  dietStyle?: 'balanced' | 'lowcarb';
+  dayType?: 'train' | 'rest';
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
@@ -131,6 +133,15 @@ export function recommendCalorieGoals(input: {
   leanMassKg: number;
   waterLiters: number;
   proteinGrams: number;
+  carbsGrams: number;
+  fatGrams: number;
+  fiberGrams: number;
+  effectiveTdee: number;
+  intakeKcal: number;
+  macroPct: { carbs: number; protein: number; fat: number };
+  nutritionFormula: string;
+  projectionText: string;
+  projection: { badge: string; detail: string; tone: 'emerald' | 'indigo' | 'slate' };
   idealWeightMin: number;
   idealWeightMax: number;
   dailyKcalGoal: number;
@@ -144,6 +155,9 @@ export function recommendCalorieGoals(input: {
   const days = Math.max(1, Math.min(7, input.weeklyDaysGoal ?? 4));
   const goal: FitnessGoal = input.fitnessGoal ?? 'maintain';
   const activity: ActivityLevel = input.activityLevel ?? 'light';
+  const dayType = input.dayType;
+  const dietStyle: 'balanced' | 'lowcarb' =
+    dayType === 'rest' ? 'lowcarb' : dayType === 'train' ? 'balanced' : (input.dietStyle ?? 'balanced');
   const hm = h / 100;
 
   const bmi = Number((w / (hm * hm)).toFixed(1));
@@ -184,8 +198,11 @@ export function recommendCalorieGoals(input: {
   const whr = waist && hip && hip > 40 ? Number((waist / hip).toFixed(2)) : undefined;
   const leanMassKg = Number((w * (1 - bodyFatPct / 100)).toFixed(1));
   const waterLiters = Number(((w * 33) / 1000).toFixed(1));
-  const proteinPerKg = goal === 'bulk' ? 2.0 : goal === 'cut' ? 1.8 : 1.5;
-  const proteinGrams = Math.round(w * proteinPerKg);
+  const freqBonus = days >= 5 ? 0.1 : 0;
+  const styleProteinBonus = dietStyle === 'lowcarb' ? 0.2 : 0;
+  const proteinMult =
+    (goal === 'bulk' ? 2.3 : goal === 'cut' ? 2.1 : 1.9) + freqBonus + styleProteinBonus;
+  const proteinGrams = Math.round(leanMassKg * proteinMult);
 
   // Realistic daily workout burn: ~11%-21% of BMR depending on BMI + FitnessGoal
   const baseFactor = bmi >= 24 ? 0.18 : bmi < 18.5 ? 0.13 : 0.15;
@@ -194,6 +211,111 @@ export function recommendCalorieGoals(input: {
   const pct = Math.round(factor * 100);
   const dailyKcalGoal = Math.min(480, Math.max(150, Math.round((bmr * factor) / 10) * 10));
   const weeklyKcalGoal = dailyKcalGoal * days;
+
+  // Daily intake & macro targets: amortize 50% of workout burn to avoid NEAT overestimation
+  const avgWorkoutKcal = Math.round((dailyKcalGoal * days) / 7);
+  const effectiveTdee = Math.round(tdee + avgWorkoutKcal * 0.5);
+  const cutDeficit = bmi >= 24 ? 560 : 420;
+  const cutFloor = Math.round(bmr * 0.92);
+  const baseIntakeKcal =
+    goal === 'cut'
+      ? Math.max(cutFloor, Math.round((effectiveTdee - cutDeficit) / 10) * 10)
+      : goal === 'bulk'
+        ? Math.round((effectiveTdee + 250) / 10) * 10
+        : Math.round(effectiveTdee / 10) * 10;
+
+  const restFloor = Math.round(bmr * 0.88);
+  const intakeKcal =
+    dayType === 'train'
+      ? baseIntakeKcal + 100
+      : dayType === 'rest'
+        ? Math.max(restFloor, baseIntakeKcal - 150)
+        : baseIntakeKcal;
+
+  const fatShare =
+    dietStyle === 'lowcarb'
+      ? goal === 'cut'
+        ? 0.25
+        : 0.28
+      : goal === 'cut'
+        ? 0.21
+        : goal === 'bulk'
+          ? 0.24
+          : 0.25;
+  const fatGrams = Math.max(
+    38,
+    Math.round(leanMassKg * 0.62),
+    Math.round((intakeKcal * fatShare) / 9),
+  );
+  const carbsGrams = Math.max(80, Math.round((intakeKcal - proteinGrams * 4 - fatGrams * 9) / 4));
+  const fiberGrams = Math.min(
+    38,
+    Math.max(24, Math.round((intakeKcal / 1000) * 15) + (dietStyle === 'lowcarb' ? 2 : 0)),
+  );
+
+  const carbsCal = carbsGrams * 4;
+  const proteinCal = proteinGrams * 4;
+  const fatCal = fatGrams * 9;
+  const totalMacroCal = Math.max(1, carbsCal + proteinCal + fatCal);
+  const carbsPct = Math.round((carbsCal / totalMacroCal) * 100);
+  const proteinPct = Math.round((proteinCal / totalMacroCal) * 100);
+  const fatPct = Math.max(0, 100 - carbsPct - proteinPct);
+
+  const nutritionFormula =
+    dayType === 'train'
+      ? `训练日补能：基准 ${baseIntakeKcal} + 100 ≈ ${intakeKcal} kcal（中碳供能）`
+      : dayType === 'rest'
+        ? `休息日控碳：基准 ${baseIntakeKcal} - 150 ≈ ${intakeKcal} kcal（低碳刷脂）`
+        : goal === 'cut'
+          ? `日均总耗 ${effectiveTdee} - 减脂缺口 ${cutDeficit} ≈ ${intakeKcal} kcal`
+          : goal === 'bulk'
+            ? `日均总耗 ${effectiveTdee} + 增肌盈余 250 ≈ ${intakeKcal} kcal`
+            : `日均总耗（含运动折算）≈ ${intakeKcal} kcal`;
+
+  const formatFutureMonthDay = (daysFromNow: number): string => {
+    const dt = new Date();
+    dt.setDate(dt.getDate() + daysFromNow);
+    return `${dt.getMonth() + 1}月${dt.getDate()}日`;
+  };
+  const dailyTotalOut = tdee + (dailyKcalGoal * days) / 7;
+  const trainIntake = baseIntakeKcal + 100;
+  const restIntake = Math.max(restFloor, baseIntakeKcal - 150);
+  const avgPlannedIntake = (trainIntake * days + restIntake * (7 - days)) / 7;
+  const dailyNetDeficit = Math.round(dailyTotalOut - avgPlannedIntake);
+
+  let projectionText: string;
+  let projection: { badge: string; detail: string; tone: 'emerald' | 'indigo' | 'slate' };
+  if (goal === 'cut' || dailyNetDeficit >= 150) {
+    const safeDeficit = Math.max(150, dailyNetDeficit);
+    const daysPerJin = Math.max(3, Math.round(3850 / safeDeficit));
+    const jinIn30Days = Number(((safeDeficit * 30) / 3850).toFixed(1));
+    const d1 = formatFutureMonthDay(daysPerJin);
+    const d30 = formatFutureMonthDay(30);
+    projectionText = `🎯 按每周 ${days} 练配合饮食，约 ${daysPerJin} 天后（${d1}）预计瘦 1 斤，坚持 30 天（${d30}）预计可瘦约 ${jinIn30Days} 斤`;
+    projection = {
+      badge: `约 ${daysPerJin} 天（${d1}）瘦 1 斤`,
+      detail: `30天（${d30}）预计 -${jinIn30Days} 斤`,
+      tone: 'emerald',
+    };
+  } else if (goal === 'bulk') {
+    const surplus = Math.max(120, Math.round(avgPlannedIntake - dailyTotalOut));
+    const gainJinIn30 = Number(((surplus * 30) / 3850).toFixed(1));
+    const d30 = formatFutureMonthDay(30);
+    projectionText = `💪 按每周 ${days} 练配合增肌饮食，坚持 30 天（${d30}）预计稳步增重约 ${gainJinIn30} 斤`;
+    projection = {
+      badge: `30天预计增重 +${gainJinIn30} 斤`,
+      detail: `目标日 ${d30} · 稳步增肌`,
+      tone: 'indigo',
+    };
+  } else {
+    const d30 = formatFutureMonthDay(30);
+    projectionText = `✨ 按每周 ${days} 练维持节奏，到 ${d30} 体重保持稳定、线条更紧致`;
+    projection = {
+      badge: '体重保持稳定',
+      detail: `至 ${d30} 线条更紧致`,
+      tone: 'slate',
+    };
+  }
 
   const goalLabel = goal === 'cut' ? '减脂' : goal === 'bulk' ? '增肌' : '塑形';
   return {
@@ -207,6 +329,15 @@ export function recommendCalorieGoals(input: {
     leanMassKg,
     waterLiters,
     proteinGrams,
+    carbsGrams,
+    fatGrams,
+    fiberGrams,
+    effectiveTdee,
+    intakeKcal,
+    macroPct: { carbs: carbsPct, protein: proteinPct, fat: fatPct },
+    nutritionFormula,
+    projectionText,
+    projection,
     idealWeightMin,
     idealWeightMax,
     dailyKcalGoal,
