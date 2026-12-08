@@ -141,6 +141,7 @@ export function recommendCalorieGoals(input: {
   fiberGrams: number;
   effectiveTdee: number;
   intakeKcal: number;
+  dailyDeficitKcal: number;
   macroPct: { carbs: number; protein: number; fat: number };
   nutritionFormula: string;
   projectionText: string;
@@ -301,6 +302,7 @@ export function recommendCalorieGoals(input: {
   const avgPlannedIntake = (trainIntake * days + restIntake * (7 - days)) / 7;
   const dailyNetDeficit = Math.round(dailyTotalOut - avgPlannedIntake);
 
+  let dailyDeficitKcal = dailyNetDeficit;
   let projectionText: string;
   let projection: {
     badge: string;
@@ -310,6 +312,7 @@ export function recommendCalorieGoals(input: {
   };
   if (goal === 'cut' || dailyNetDeficit >= 150) {
     const safeDeficit = Math.max(150, dailyNetDeficit);
+    dailyDeficitKcal = safeDeficit;
     const daysPerJin = Math.max(3, Math.round(3850 / safeDeficit));
     const jinIn30Days = Number(((safeDeficit * 30) / 3850).toFixed(1));
     const d1 = formatFutureMonthDay(daysPerJin);
@@ -323,6 +326,7 @@ export function recommendCalorieGoals(input: {
     };
   } else if (goal === 'bulk') {
     const surplus = Math.max(120, Math.round(avgPlannedIntake - dailyTotalOut));
+    dailyDeficitKcal = -surplus;
     const gainJinIn30 = Number(((surplus * 30) / 3850).toFixed(1));
     const d30 = formatFutureMonthDay(30);
     projectionText = `💪 按每周 ${days} 练配合增肌饮食，坚持 30 天（${d30}）预计稳步增重约 ${gainJinIn30} 斤`;
@@ -360,6 +364,7 @@ export function recommendCalorieGoals(input: {
     fiberGrams,
     effectiveTdee,
     intakeKcal,
+    dailyDeficitKcal,
     macroPct: { carbs: carbsPct, protein: proteinPct, fat: fatPct },
     nutritionFormula,
     projectionText,

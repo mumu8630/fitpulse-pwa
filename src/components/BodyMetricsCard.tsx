@@ -359,6 +359,13 @@ export function BodyMetricsCard({
             <p className="text-[11px] text-slate-400 mt-0.5">
               {viewDayType === 'train' ? '训练日中碳补能' : '休息日低碳刷脂'} · 每周{weeklyDaysGoal}练
             </p>
+            <p className="text-[11px] font-medium text-emerald-600/90 mt-0.5 tabular-nums">
+              {rec.dailyDeficitKcal >= 150
+                ? `热量缺口约 ${rec.dailyDeficitKcal} kcal 的饮食安排`
+                : rec.dailyDeficitKcal <= -120
+                  ? `热量盈余约 ${Math.abs(rec.dailyDeficitKcal)} kcal 的饮食安排`
+                  : '热量收支平衡的饮食安排'}
+            </p>
           </div>
 
           <div className={`rounded-2xl border px-3 py-2 text-right shrink-0 ${projStyle}`}>
