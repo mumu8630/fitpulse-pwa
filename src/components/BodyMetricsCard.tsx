@@ -13,6 +13,8 @@ interface BodyMetricsCardProps {
   fitnessGoal?: FitnessGoal;
   activityLevel?: ActivityLevel;
   todayDayType?: 'train' | 'rest';
+  recentAvgBurnKcal?: number;
+  recentActiveDays?: number;
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
@@ -82,6 +84,8 @@ export function BodyMetricsCard({
   fitnessGoal,
   activityLevel,
   todayDayType = 'train',
+  recentAvgBurnKcal,
+  recentActiveDays,
   waistCm,
   neckCm,
   hipCm,
@@ -135,6 +139,8 @@ export function BodyMetricsCard({
     fitnessGoal,
     activityLevel,
     dayType: viewDayType,
+    recentAvgBurnKcal,
+    recentActiveDays,
     waistCm,
     neckCm,
     hipCm,
@@ -347,7 +353,9 @@ export function BodyMetricsCard({
 
           <div className={`rounded-2xl border px-3 py-2 text-right shrink-0 ${projStyle}`}>
             <p className="text-xs font-bold tabular-nums leading-tight">{rec.projection.badge}</p>
-            <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">{rec.projection.detail}</p>
+            <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">
+              {rec.projection.detail} · {rec.projection.sourceLabel}
+            </p>
           </div>
         </div>
 

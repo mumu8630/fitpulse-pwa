@@ -149,5 +149,22 @@ describe('calorieCalc', () => {
     expect(trainDay.intakeKcal).toBeGreaterThan(restDay.intakeKcal);
     expect(trainDay.carbsGrams).toBeGreaterThan(restDay.carbsGrams);
     expect(trainDay.projectionText).toContain('预计瘦 1 斤');
+
+    const realHigh = recommendCalorieGoals({
+      ...base,
+      fitnessGoal: 'cut',
+      dayType: 'train',
+      recentAvgBurnKcal: 450,
+      recentActiveDays: 6,
+    });
+    const realLow = recommendCalorieGoals({
+      ...base,
+      fitnessGoal: 'cut',
+      dayType: 'train',
+      recentAvgBurnKcal: 120,
+      recentActiveDays: 6,
+    });
+    expect(realHigh.projection.sourceLabel).toBe('近14天实测');
+    expect(realHigh.projection.detail).not.toBe(realLow.projection.detail);
   });
 });

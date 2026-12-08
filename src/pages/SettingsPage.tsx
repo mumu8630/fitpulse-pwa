@@ -25,6 +25,8 @@ import { testAiConnection } from '../engine/aiParser';
 interface SettingsPageProps {
   profile: UserProfile;
   todayDayType?: 'train' | 'rest';
+  recentAvgBurnKcal?: number;
+  recentActiveDays?: number;
   onUpdateProfile: (patch: Partial<UserProfile>, toastMsg?: string) => Promise<void>;
   onNotify?: (msg: string) => void;
   onRefreshAll: () => Promise<void>;
@@ -71,6 +73,8 @@ function buildNumericDrafts(p: UserProfile): Record<NumericKey, string> {
 export function SettingsPage({
   profile,
   todayDayType = 'train',
+  recentAvgBurnKcal,
+  recentActiveDays,
   onUpdateProfile,
   onNotify,
   onRefreshAll,
@@ -379,6 +383,8 @@ export function SettingsPage({
         fitnessGoal={form.fitnessGoal}
         activityLevel={form.activityLevel}
         todayDayType={todayDayType}
+        recentAvgBurnKcal={recentAvgBurnKcal}
+        recentActiveDays={recentActiveDays}
         waistCm={form.waistCm}
         neckCm={form.neckCm}
         hipCm={form.hipCm}

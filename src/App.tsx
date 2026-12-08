@@ -164,6 +164,15 @@ export function App() {
   const todayDayType: 'train' | 'rest' =
     !todayHasWorkout && todaySchedule.status === 'rest' ? 'rest' : 'train';
 
+  const d14 = new Date();
+  d14.setDate(d14.getDate() - 13);
+  const start14 = `${d14.getFullYear()}-${String(d14.getMonth() + 1).padStart(2, '0')}-${String(d14.getDate()).padStart(2, '0')}`;
+  const recentWorkouts14 = workouts.filter((w) => w.date >= start14 && w.date <= today && w.totalKcal > 0);
+  const recentActiveDays = new Set(recentWorkouts14.map((w) => w.date)).size;
+  const recentAvgBurnKcal = Math.round(
+    recentWorkouts14.reduce((sum, w) => sum + w.totalKcal, 0) / 14,
+  );
+
   return (
     <div className="min-h-dvh bg-slate-50 text-slate-900">
       <SyncToast message={syncMessage} onDismiss={() => setSyncMessage(null)} />
@@ -205,6 +214,8 @@ export function App() {
               <SettingsPage
                 profile={profile}
                 todayDayType={todayDayType}
+                recentAvgBurnKcal={recentAvgBurnKcal}
+                recentActiveDays={recentActiveDays}
                 onUpdateProfile={handleUpdateProfile}
                 onNotify={showToast}
                 onRefreshAll={async () => {

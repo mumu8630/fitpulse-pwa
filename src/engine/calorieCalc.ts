@@ -119,6 +119,8 @@ export function recommendCalorieGoals(input: {
   activityLevel?: ActivityLevel;
   dietStyle?: 'balanced' | 'lowcarb';
   dayType?: 'train' | 'rest';
+  recentAvgBurnKcal?: number;
+  recentActiveDays?: number;
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
@@ -141,7 +143,12 @@ export function recommendCalorieGoals(input: {
   macroPct: { carbs: number; protein: number; fat: number };
   nutritionFormula: string;
   projectionText: string;
-  projection: { badge: string; detail: string; tone: 'emerald' | 'indigo' | 'slate' };
+  projection: {
+    badge: string;
+    detail: string;
+    tone: 'emerald' | 'indigo' | 'slate';
+    sourceLabel: '近14天实测' | '按计划估算';
+  };
   idealWeightMin: number;
   idealWeightMax: number;
   dailyKcalGoal: number;
@@ -277,14 +284,28 @@ export function recommendCalorieGoals(input: {
     dt.setDate(dt.getDate() + daysFromNow);
     return `${dt.getMonth() + 1}月${dt.getDate()}日`;
   };
-  const dailyTotalOut = tdee + (dailyKcalGoal * days) / 7;
+  const hasRealBurn =
+    typeof input.recentAvgBurnKcal === 'number' &&
+    Number.isFinite(input.recentAvgBurnKcal) &&
+    input.recentAvgBurnKcal >= 0 &&
+    (input.recentActiveDays ?? 0) >= 3;
+  const dailyTotalOut = hasRealBurn
+    ? tdee + input.recentAvgBurnKcal!
+    : tdee + (dailyKcalGoal * days) / 7;
+  const sourceLabel: '近14天实测' | '按计划估算' = hasRealBurn ? '近14天实测' : '按计划估算';
+
   const trainIntake = baseIntakeKcal + 100;
   const restIntake = Math.max(restFloor, baseIntakeKcal - 150);
   const avgPlannedIntake = (trainIntake * days + restIntake * (7 - days)) / 7;
   const dailyNetDeficit = Math.round(dailyTotalOut - avgPlannedIntake);
 
   let projectionText: string;
-  let projection: { badge: string; detail: string; tone: 'emerald' | 'indigo' | 'slate' };
+  let projection: {
+    badge: string;
+    detail: string;
+    tone: 'emerald' | 'indigo' | 'slate';
+    sourceLabel: '近14天实测' | '按计划估算';
+  };
   if (goal === 'cut' || dailyNetDeficit >= 150) {
     const safeDeficit = Math.max(150, dailyNetDeficit);
     const daysPerJin = Math.max(3, Math.round(3850 / safeDeficit));
@@ -296,6 +317,7 @@ export function recommendCalorieGoals(input: {
       badge: `约 ${daysPerJin} 天（${d1}）瘦 1 斤`,
       detail: `30天（${d30}）预计 -${jinIn30Days} 斤`,
       tone: 'emerald',
+      sourceLabel,
     };
   } else if (goal === 'bulk') {
     const surplus = Math.max(120, Math.round(avgPlannedIntake - dailyTotalOut));
@@ -306,6 +328,7 @@ export function recommendCalorieGoals(input: {
       badge: `30天预计增重 +${gainJinIn30} 斤`,
       detail: `目标日 ${d30} · 稳步增肌`,
       tone: 'indigo',
+      sourceLabel,
     };
   } else {
     const d30 = formatFutureMonthDay(30);
@@ -314,6 +337,7 @@ export function recommendCalorieGoals(input: {
       badge: '体重保持稳定',
       detail: `至 ${d30} 线条更紧致`,
       tone: 'slate',
+      sourceLabel,
     };
   }
 
