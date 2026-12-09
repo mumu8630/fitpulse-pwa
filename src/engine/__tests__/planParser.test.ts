@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILE, DEFAULT_SPLIT_PLAN } from '../../db/database';
-import { buildCheckinSummary, parseSplitPlanText, resolveScheduleForDate } from '../planParser';
+import { buildCheckinSummary, parseSplitPlanText, resolvePlanExerciseWeight, resolveScheduleForDate } from '../planParser';
 
 describe('planParser', () => {
   it('parses multi-day split text with dumbbell and bodyweight exercises', () => {
@@ -112,5 +112,54 @@ Day3 腿+肩：平板推胸 15×8，板凳臂屈伸 15×5`;
     };
     expect(resolveScheduleForDate('2026-12-06', plan2on1off)).toMatchObject({ status: 'rest' });
     expect(resolveScheduleForDate('2026-12-07', plan2on1off)).toMatchObject({ status: 'train', dayIndex: 2 });
+  });
+
+  it('resolves per-exercise customWeightKg before falling back to global dumbbell weight', () => {
+    const profile = { ...DEFAULT_PROFILE, dumbbellWeightKg: 10 };
+    expect(
+      resolvePlanExerciseWeight(
+        {
+          id: 'e1',
+          exerciseId: 'flat_chest_press',
+          name: '平板推胸',
+          muscleGroup: '胸',
+          targetSets: 4,
+          targetReps: 15,
+          useDumbbell: 'pair',
+          customWeightKg: 15,
+        },
+        profile,
+      ),
+    ).toBe(30);
+
+    expect(
+      resolvePlanExerciseWeight(
+        {
+          id: 'e2',
+          exerciseId: 'one_arm_row',
+          name: '单臂划船',
+          muscleGroup: '背',
+          targetSets: 4,
+          targetReps: 15,
+          useDumbbell: 'single',
+          customWeightKg: 12.5,
+        },
+        profile,
+      ),
+    ).toBe(12.5);
+
+    expect(
+      resolvePlanExerciseWeight(
+        {
+          id: 'e3',
+          exerciseId: 'push_up',
+          name: '俯卧撑',
+          muscleGroup: '胸',
+          targetSets: 4,
+          targetReps: 15,
+        },
+        profile,
+      ),
+    ).toBeUndefined();
   });
 });

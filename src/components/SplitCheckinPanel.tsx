@@ -6,14 +6,11 @@ import {
   Edit3,
   Minus,
   Plus,
-  Sparkles,
-  Trash2,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { createId, todayDateStr } from '../db/database';
+import { todayDateStr } from '../db/database';
 import type {
   CustomExercise,
-  MuscleGroup,
   PlanExercise,
   UserProfile,
   WorkoutItem,
@@ -22,7 +19,6 @@ import type {
 } from '../db/types';
 import {
   buildCheckinSummary,
-  parseSplitPlanWithAi,
   resolvePlanExerciseWeight,
   resolveScheduleForDate,
   type CheckinState,
@@ -31,6 +27,7 @@ import { toCheckinStates } from '../engine/workoutSession';
 import { CelebrationBurst } from './CelebrationBurst';
 import { DatePickerModal } from './DatePickerModal';
 import { ExtraWorkoutSheet, type ExtraWorkoutLaunchConfig } from './ExtraWorkoutSheet';
+import { SplitPlanEditorModal } from './SplitPlanEditorModal';
 import { WorkoutModeModal } from './WorkoutModeModal';
 
 export interface CheckinMeta {
@@ -52,8 +49,6 @@ interface SplitCheckinPanelProps {
   onSavePlan: (plan: WorkoutPlan) => Promise<void>;
   onSaveCheckinWorkout: (items: WorkoutItem[], rawText: string, meta: CheckinMeta) => Promise<void>;
 }
-
-const MUSCLES: MuscleGroup[] = ['胸', '背', '腿', '肩', '手臂', '核心', '全身'];
 
 function shiftDate(baseDate: string, deltaDays: number): string {
   const [y, m, d] = baseDate.split('-').map(Number);
@@ -97,7 +92,7 @@ export function SplitCheckinPanel({
   };
   const [showSchedule, setShowSchedule] = useState(false);
   const [showStartDatePicker, setShowStartDatePicker] = useState(false);
-  const [showImporter, setShowImporter] = useState(false);
+  const [showPlanEditor, setShowPlanEditor] = useState(false);
   const [workoutModeOpen, setWorkoutModeOpen] = useState(false);
   const [sessionProgressByDay, setSessionProgressByDay] = useState<
     Record<string, Record<string, number>>
@@ -112,13 +107,6 @@ export function SplitCheckinPanel({
   const [burstKey, setBurstKey] = useState(0);
   const [burstEmojis, setBurstEmojis] = useState<string[]>(['🎉', '🔥', '💪', '✨', '🏆']);
   const [restChargeCount, setRestChargeCount] = useState(0);
-
-  // Importer states
-  const [importText, setImportText] = useState('');
-  const [importNote, setImportNote] = useState<string | null>(null);
-  const [parsingPlan, setParsingPlan] = useState(false);
-  const [draftPlan, setDraftPlan] = useState<WorkoutPlan | null>(null);
-  const [planNumDrafts, setPlanNumDrafts] = useState<Record<string, string>>({});
 
   // Auto-jump to scheduled day whenever date or schedule changes
   useEffect(() => {
@@ -152,6 +140,23 @@ export function SplitCheckinPanel({
     if (!activeDay) return null;
     return buildCheckinSummary(activeDay, states, profile);
   }, [activeDay, states, profile]);
+
+  const workoutActiveDay = useMemo(() => {
+    if (!activeDay) return null;
+    const adjusted = activeDay.exercises
+      .filter((ex) => {
+        const st = states[ex.id];
+        return !st || (!st.skipped && st.completedSets > 0);
+      })
+      .map((ex) => {
+        const st = states[ex.id];
+        return st ? { ...ex, targetSets: st.completedSets } : ex;
+      });
+    return {
+      ...activeDay,
+      exercises: adjusted.length > 0 ? adjusted : activeDay.exercises,
+    };
+  }, [activeDay, states]);
 
   const setExerciseState = (ex: PlanExercise, patch: Partial<CheckinState>) => {
     setStates((prev) => {
@@ -189,29 +194,6 @@ export function SplitCheckinPanel({
       setStates(hydrated);
     }
     setEditingCheckin(true);
-  };
-
-  const handleParseImport = async () => {
-    if (!importText.trim()) return;
-    setParsingPlan(true);
-    setImportNote(null);
-    const res = await parseSplitPlanWithAi(importText, profile, customExercises);
-    setParsingPlan(false);
-    if (res.plan.days.length === 0) {
-      setImportNote('未识别到动作');
-      return;
-    }
-    setDraftPlan({ ...res.plan, schedule });
-    setImportNote(`已解析 ${res.plan.days.length} 天分化`);
-  };
-
-  const handleSaveDraftPlan = async () => {
-    if (!draftPlan || draftPlan.days.length === 0) return;
-    await onSavePlan({ ...draftPlan, schedule });
-    setDraftPlan(null);
-    setShowImporter(false);
-    setImportText('');
-    setImportNote(null);
   };
 
   const partialProgress = activeDay ? sessionProgressByDay[activeDay.id] : undefined;
@@ -286,7 +268,6 @@ export function SplitCheckinPanel({
     setEditingCheckin(false);
   };
 
-  const editingPlan = draftPlan ?? plan;
   const scheduleSummary = `练${schedule.trainDays}休${schedule.restDays} · ${schedule.startDate.slice(5)} 起`;
 
   return (
@@ -300,7 +281,6 @@ export function SplitCheckinPanel({
             type="button"
             onClick={() => {
               setShowSchedule((v) => !v);
-              setShowImporter(false);
             }}
             className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 tabular-nums"
           >
@@ -321,14 +301,13 @@ export function SplitCheckinPanel({
             <button
               type="button"
               onClick={() => {
-                setDraftPlan(showImporter ? null : structuredClone(plan));
-                setShowImporter((v) => !v);
+                setShowPlanEditor(true);
                 setShowSchedule(false);
               }}
               className="inline-flex items-center gap-1 rounded-xl border border-slate-200 bg-slate-50 px-2.5 py-1.5 text-xs font-medium text-slate-700"
             >
               <Edit3 className="w-3.5 h-3.5" />
-              {showImporter ? '收起' : '改计划'}
+              改计划
             </button>
           </div>
         </div>
@@ -448,278 +427,6 @@ export function SplitCheckinPanel({
                   </div>
                 </div>
               </div>
-            </div>
-          </div>
-        )}
-
-        {/* Importer & Plan Editor Drawer */}
-        {showImporter && (
-          <div className="rounded-2xl bg-slate-50 border border-slate-200 p-3 space-y-3">
-            <div className="space-y-1.5">
-              <textarea
-                rows={3}
-                value={importText}
-                onChange={(e) => setImportText(e.target.value)}
-                placeholder="粘贴训练文案（如：Day1 胸+三头：反握飞鸟 15×5...）"
-                className="w-full rounded-xl border border-slate-200 bg-white p-2.5 text-xs resize-none"
-              />
-              <button
-                type="button"
-                disabled={parsingPlan || !importText.trim()}
-                onClick={() => void handleParseImport()}
-                className="w-full inline-flex items-center justify-center gap-1 rounded-xl bg-indigo-600 disabled:bg-slate-300 text-white py-2 text-xs font-semibold"
-              >
-                <Sparkles className="w-3.5 h-3.5" />
-                {parsingPlan ? '解析中...' : '解析计划'}
-              </button>
-              {importNote && <p className="text-[11px] text-indigo-700 font-medium">{importNote}</p>}
-            </div>
-
-            <div className="space-y-2 pt-2 border-t border-slate-200">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold text-slate-700">计划明细</span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    const base = structuredClone(editingPlan);
-                    base.days.push({
-                      id: createId('day'),
-                      name: `Day${base.days.length + 1}`,
-                      exercises: [
-                        {
-                          id: createId('pe'),
-                          exerciseId: 'push_up',
-                          name: '俯卧撑',
-                          muscleGroup: '胸',
-                          targetSets: 4,
-                          targetReps: 15,
-                        },
-                      ],
-                    });
-                    setDraftPlan(base);
-                  }}
-                  className="text-[11px] text-indigo-600 font-medium"
-                >
-                  + 加一天
-                </button>
-              </div>
-
-              {editingPlan.days.map((d, dIdx) => (
-                <div key={d.id} className="rounded-xl bg-white border border-slate-200 p-2.5 space-y-1.5">
-                  <div className="flex items-center justify-between gap-2">
-                    <input
-                      type="text"
-                      value={d.name}
-                      onChange={(e) => {
-                        const next = structuredClone(editingPlan);
-                        next.days[dIdx].name = e.target.value;
-                        setDraftPlan(next);
-                      }}
-                      className="text-xs font-semibold text-slate-900 border-b border-transparent focus:border-indigo-400 focus:outline-none flex-1"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = structuredClone(editingPlan);
-                        next.days[dIdx].exercises.push({
-                          id: createId('pe'),
-                          exerciseId: 'flat_chest_press',
-                          name: '平板推胸',
-                          muscleGroup: '胸',
-                          targetSets: 4,
-                          targetReps: 15,
-                          useDumbbell: 'pair',
-                        });
-                        setDraftPlan(next);
-                      }}
-                      className="text-[11px] text-indigo-600"
-                    >
-                      + 动作
-                    </button>
-                  </div>
-
-                  {d.exercises.map((ex, eIdx) => (
-                    <div key={ex.id} className="rounded-xl bg-slate-50/80 border border-slate-200/70 p-2 space-y-1.5 text-[11px]">
-                      <div className="flex items-center gap-1.5">
-                        <input
-                          type="text"
-                          value={ex.name}
-                          onChange={(e) => {
-                            const next = structuredClone(editingPlan);
-                            next.days[dIdx].exercises[eIdx].name = e.target.value;
-                            setDraftPlan(next);
-                          }}
-                          className="flex-1 min-w-0 rounded-lg border border-slate-200 bg-white px-2 py-1 font-medium text-slate-800"
-                        />
-                        <select
-                          value={ex.muscleGroup}
-                          onChange={(e) => {
-                            const next = structuredClone(editingPlan);
-                            next.days[dIdx].exercises[eIdx].muscleGroup = e.target.value as MuscleGroup;
-                            setDraftPlan(next);
-                          }}
-                          className="w-16 rounded-lg border border-slate-200 bg-white px-1 py-1 text-slate-700"
-                        >
-                          {MUSCLES.map((m) => (
-                            <option key={m} value={m}>
-                              {m}
-                            </option>
-                          ))}
-                        </select>
-                        <button
-                          type="button"
-                          onClick={() => {
-                            const next = structuredClone(editingPlan);
-                            next.days[dIdx].exercises.splice(eIdx, 1);
-                            setDraftPlan(next);
-                          }}
-                          className="p-1 text-slate-400 hover:text-rose-500"
-                          aria-label="删除动作"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                      <div className="grid grid-cols-3 gap-1.5">
-                        <label className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-500">
-                          <span className="shrink-0">次数</span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={1}
-                            value={planNumDrafts[`${ex.id}:reps`] ?? String(ex.targetReps)}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const key = `${ex.id}:reps`;
-                              setPlanNumDrafts((prev) => ({ ...prev, [key]: raw }));
-                              const parsed = Number(raw);
-                              if (raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 1) {
-                                const next = structuredClone(editingPlan);
-                                next.days[dIdx].exercises[eIdx].targetReps = Math.round(parsed);
-                                setDraftPlan(next);
-                              }
-                            }}
-                            onBlur={() => {
-                              const key = `${ex.id}:reps`;
-                              const raw = planNumDrafts[key];
-                              if (raw !== undefined) {
-                                const parsed = Number(raw);
-                                const safe = Number.isFinite(parsed) && parsed >= 1 ? Math.round(parsed) : 1;
-                                const next = structuredClone(editingPlan);
-                                next.days[dIdx].exercises[eIdx].targetReps = safe;
-                                setDraftPlan(next);
-                                setPlanNumDrafts((prev) => {
-                                  const copy = { ...prev };
-                                  delete copy[key];
-                                  return copy;
-                                });
-                              }
-                            }}
-                            className="w-full min-w-0 text-right font-semibold text-slate-800 tabular-nums focus:outline-none"
-                          />
-                        </label>
-                        <label className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-500">
-                          <span className="shrink-0">组数</span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={1}
-                            value={planNumDrafts[`${ex.id}:sets`] ?? String(ex.targetSets)}
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const key = `${ex.id}:sets`;
-                              setPlanNumDrafts((prev) => ({ ...prev, [key]: raw }));
-                              const parsed = Number(raw);
-                              if (raw.trim() !== '' && Number.isFinite(parsed) && parsed >= 1) {
-                                const next = structuredClone(editingPlan);
-                                next.days[dIdx].exercises[eIdx].targetSets = Math.round(parsed);
-                                setDraftPlan(next);
-                              }
-                            }}
-                            onBlur={() => {
-                              const key = `${ex.id}:sets`;
-                              const raw = planNumDrafts[key];
-                              if (raw !== undefined) {
-                                const parsed = Number(raw);
-                                const safe = Number.isFinite(parsed) && parsed >= 1 ? Math.round(parsed) : 1;
-                                const next = structuredClone(editingPlan);
-                                next.days[dIdx].exercises[eIdx].targetSets = safe;
-                                setDraftPlan(next);
-                                setPlanNumDrafts((prev) => {
-                                  const copy = { ...prev };
-                                  delete copy[key];
-                                  return copy;
-                                });
-                              }
-                            }}
-                            className="w-full min-w-0 text-right font-semibold text-slate-800 tabular-nums focus:outline-none"
-                          />
-                        </label>
-                        <label className="flex items-center gap-1 rounded-lg border border-slate-200 bg-white px-2 py-1 text-slate-500">
-                          <span className="shrink-0">休</span>
-                          <input
-                            type="number"
-                            inputMode="numeric"
-                            min={5}
-                            max={600}
-                            placeholder="60"
-                            value={
-                              planNumDrafts[`${ex.id}:rest`] ??
-                              (ex.restSeconds !== undefined ? String(ex.restSeconds) : '')
-                            }
-                            onChange={(e) => {
-                              const raw = e.target.value;
-                              const key = `${ex.id}:rest`;
-                              setPlanNumDrafts((prev) => ({ ...prev, [key]: raw }));
-                              const next = structuredClone(editingPlan);
-                              if (raw.trim() === '') {
-                                next.days[dIdx].exercises[eIdx].restSeconds = undefined;
-                                setDraftPlan(next);
-                              } else {
-                                const parsed = Number(raw);
-                                if (Number.isFinite(parsed) && parsed >= 5 && parsed <= 600) {
-                                  next.days[dIdx].exercises[eIdx].restSeconds = Math.round(parsed);
-                                  setDraftPlan(next);
-                                }
-                              }
-                            }}
-                            onBlur={() => {
-                              const key = `${ex.id}:rest`;
-                              const raw = planNumDrafts[key];
-                              if (raw !== undefined) {
-                                const next = structuredClone(editingPlan);
-                                if (raw.trim() === '') {
-                                  next.days[dIdx].exercises[eIdx].restSeconds = undefined;
-                                } else {
-                                  const parsed = Number(raw);
-                                  next.days[dIdx].exercises[eIdx].restSeconds = Number.isFinite(parsed)
-                                    ? Math.min(600, Math.max(5, Math.round(parsed)))
-                                    : 60;
-                                }
-                                setDraftPlan(next);
-                                setPlanNumDrafts((prev) => {
-                                  const copy = { ...prev };
-                                  delete copy[key];
-                                  return copy;
-                                });
-                              }
-                            }}
-                            className="w-full min-w-0 text-right font-semibold text-indigo-600 tabular-nums focus:outline-none"
-                          />
-                          <span className="shrink-0">秒</span>
-                        </label>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              ))}
-
-              <button
-                type="button"
-                onClick={() => void handleSaveDraftPlan()}
-                className="w-full rounded-xl bg-emerald-600 text-white py-2 text-xs font-semibold"
-              >
-                保存计划
-              </button>
             </div>
           </div>
         )}
@@ -935,14 +642,18 @@ export function SplitCheckinPanel({
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5 flex-wrap">
                               <span className="font-semibold text-sm text-slate-900">{ex.name}</span>
-                              {ex.useDumbbell && (
-                                <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-50 text-indigo-700 px-1.5 py-0.5 text-[10px] font-medium tabular-nums">
-                                  <Dumbbell className="w-2.5 h-2.5" />
-                                  {ex.useDumbbell === 'pair'
-                                    ? `${profile.dumbbellWeightKg}kg×2`
-                                    : `${profile.dumbbellWeightKg}kg`}
-                                </span>
-                              )}
+                              {ex.useDumbbell && (() => {
+                                const unitWt =
+                                  ex.customWeightKg && ex.customWeightKg > 0
+                                    ? ex.customWeightKg
+                                    : profile.dumbbellWeightKg;
+                                return (
+                                  <span className="inline-flex items-center gap-0.5 rounded-full bg-indigo-50 text-indigo-700 px-1.5 py-0.5 text-[10px] font-medium tabular-nums">
+                                    <Dumbbell className="w-2.5 h-2.5" />
+                                    {ex.useDumbbell === 'pair' ? `${unitWt}kg×2` : `${unitWt}kg`}
+                                  </span>
+                                );
+                              })()}
                               {!ex.useDumbbell && resolvedWeight && (
                                 <span className="text-[11px] text-slate-500 tabular-nums">{resolvedWeight}kg</span>
                               )}
@@ -984,7 +695,7 @@ export function SplitCheckinPanel({
                           <button
                             type="button"
                             onClick={() => {
-                              const nextSets = Math.min(ex.targetSets + 2, actualSets + 1);
+                              const nextSets = Math.min(50, actualSets + 1);
                               setExerciseState(ex, {
                                 completedSets: nextSets,
                                 skipped: false,
@@ -1014,10 +725,10 @@ export function SplitCheckinPanel({
         onClose={() => setShowStartDatePicker(false)}
       />
 
-      {activeDay && (
+      {activeDay && workoutActiveDay && (
         <WorkoutModeModal
           open={workoutModeOpen}
-          day={activeDay}
+          day={workoutActiveDay}
           profile={profile}
           initialProgress={sessionProgressByDay[activeDay.id] ?? {}}
           initialElapsedSec={elapsedSecByDay[activeDay.id] ?? 0}
@@ -1045,10 +756,10 @@ export function SplitCheckinPanel({
             }));
           }}
           onFinishCheckin={async (finalProgress, durationMin) => {
-            const nextStates = toCheckinStates(activeDay.exercises, finalProgress);
-            setStates(nextStates);
+            const nextStates = toCheckinStates(workoutActiveDay.exercises, finalProgress);
+            setStates((prev) => ({ ...prev, ...nextStates }));
             const finalSummary = buildCheckinSummary(
-              activeDay,
+              workoutActiveDay,
               nextStates,
               profile,
             );
@@ -1143,6 +854,18 @@ export function SplitCheckinPanel({
           }}
         />
       )}
+
+      <SplitPlanEditorModal
+        open={showPlanEditor}
+        plan={plan}
+        profile={profile}
+        customExercises={customExercises}
+        initialDayIndex={resolved.status === 'train' ? resolved.dayIndex : 0}
+        onClose={() => setShowPlanEditor(false)}
+        onSave={async (nextPlan) => {
+          await onSavePlan({ ...nextPlan, schedule });
+        }}
+      />
     </div>
   );
 }

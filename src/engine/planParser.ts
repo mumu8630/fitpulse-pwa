@@ -264,7 +264,12 @@ export interface CheckinState {
 }
 
 export function resolvePlanExerciseWeight(ex: PlanExercise, profile: UserProfile): number | undefined {
-  if (ex.customWeightKg && ex.customWeightKg > 0) return ex.customWeightKg;
+  if (ex.customWeightKg && ex.customWeightKg > 0) {
+    if (ex.useDumbbell === 'pair') {
+      return Number((ex.customWeightKg * 2).toFixed(1));
+    }
+    return ex.customWeightKg;
+  }
   if (ex.useDumbbell === 'pair' && profile.dumbbellWeightKg > 0) {
     return Number((profile.dumbbellWeightKg * 2).toFixed(1));
   }
