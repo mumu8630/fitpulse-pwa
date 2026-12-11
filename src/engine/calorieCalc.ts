@@ -128,6 +128,34 @@ export function formatBurnSpeedup(kcal: number, refDailyDeficitKcal = 500): Burn
   return { days, hours, shortLabel, compactLabel };
 }
 
+function localTodayIso(): string {
+  const dt = new Date();
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+function parseIsoUtcMs(iso: string): number {
+  const [y, m, d] = iso.split('-').map(Number);
+  return Date.UTC(y || 2026, (m || 1) - 1, d || 1);
+}
+
+function addDaysToIso(iso: string, deltaDays: number): string {
+  const dt = new Date(parseIsoUtcMs(iso));
+  dt.setUTCDate(dt.getUTCDate() + deltaDays);
+  const yy = dt.getUTCFullYear();
+  const mm = String(dt.getUTCMonth() + 1).padStart(2, '0');
+  const dd = String(dt.getUTCDate()).padStart(2, '0');
+  return `${yy}-${mm}-${dd}`;
+}
+
+function diffIsoDays(a: string, b: string): number {
+  return Math.round((parseIsoUtcMs(a) - parseIsoUtcMs(b)) / 86400000);
+}
+
+function formatIsoMonthDay(iso: string): string {
+  const [, m, d] = iso.split('-').map(Number);
+  return `${m || 1}月${d || 1}日`;
+}
+
 export function formatSavedDuration(savedDays: number): string {
   const totalSec = Math.max(0, Math.round(savedDays * 86400));
   if (totalSec <= 0) return '0秒';
@@ -142,13 +170,24 @@ export function formatSavedDuration(savedDays: number): string {
 }
 
 export interface ProjectionSpeedup {
+  anchorDate: string;
+  anchorLabel: string;
+  hasWeightAnchor: boolean;
+  elapsedDays: number;
+  remainingDays: number;
   actualDaysInt: number;
   baseDays: number;
+  baseTargetDateLabel: string;
+  targetDateLabel: string;
+  burnKcal: number;
+  cheatKcal: number;
+  netExtraKcal: number;
   savedDays: number;
   savedHours: number;
   savedSeconds: number;
   savedDurationText: string;
-  targetDateLabel: string;
+  burnDurationText: string;
+  cheatDurationText: string;
   jinIn30Days: number;
   usedBurnKcal: number;
   isRealBurn: boolean;
@@ -169,6 +208,10 @@ export function recommendCalorieGoals(input: {
   recentActiveDays?: number;
   recentSpanDays?: number;
   recentAvgExtraIntakeKcal?: number;
+  todayStr?: string;
+  anchorWeightDate?: string;
+  burnSinceWeightKcal?: number;
+  cheatSinceWeightKcal?: number;
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
@@ -362,7 +405,8 @@ export function recommendCalorieGoals(input: {
   const usedBurnKcal = hasRealBurn
     ? Math.round(input.recentAvgBurnKcal!)
     : Math.round((dailyKcalGoal * days) / 7);
-  const dietOnlyDeficit = Math.round(tdee - avgPlannedIntake);
+  const pureAvgIntake = (trainIntake * days + restIntake * (7 - days)) / 7;
+  const pureDietDeficit = Math.max(180, Math.round(tdee - pureAvgIntake));
 
   let dailyDeficitKcal = dailyNetDeficit;
   let projectionText: string;
@@ -377,50 +421,84 @@ export function recommendCalorieGoals(input: {
   if (goal === 'cut' || dailyNetDeficit >= 150) {
     const safeDeficit = Math.max(150, dailyNetDeficit);
     dailyDeficitKcal = safeDeficit;
-    const daysPerJin = Math.max(3, Math.round(3850 / safeDeficit));
     const jinIn30Days = Number(((safeDeficit * 30) / 3850).toFixed(1));
-    const d1 = formatFutureMonthDay(daysPerJin);
     const d30 = formatFutureMonthDay(30);
-    const rawActualDays = 3850 / safeDeficit;
-    const rawBaseDays =
-      dietOnlyDeficit >= 150
-        ? 3850 / dietOnlyDeficit
-        : rawActualDays + usedBurnKcal / Math.max(250, safeDeficit);
-    const rawSavedDays = usedBurnKcal > 0 ? Math.max(0, rawBaseDays - rawActualDays) : 0;
+
+    const todayIso = input.todayStr || localTodayIso();
+    const hasWeightAnchor = Boolean(input.anchorWeightDate);
+    const anchorDate = input.anchorWeightDate || todayIso;
+    const anchorLabel = formatIsoMonthDay(anchorDate);
+    const elapsedDays = Math.max(0, diffIsoDays(todayIso, anchorDate));
+
+    const burnKcal = Math.max(0, Math.round(input.burnSinceWeightKcal ?? 0));
+    const cheatKcal = Math.max(0, Math.round(input.cheatSinceWeightKcal ?? 0));
+    const netExtraKcal = burnKcal - cheatKcal;
+
+    const rawBaseDays = 3850 / pureDietDeficit;
     const baseDays = Number(rawBaseDays.toFixed(1));
-    const savedDays = Number(rawSavedDays.toFixed(1));
-    const rawSavedHours = rawSavedDays * 24;
-    const savedHours =
-      rawSavedHours >= 10 ? Math.round(rawSavedHours) : Number(rawSavedHours.toFixed(1));
-    const savedSeconds = Math.max(0, Math.round(rawSavedDays * 86400));
-    const savedDurationText = formatSavedDuration(rawSavedDays);
+    const netDeltaDays = netExtraKcal / pureDietDeficit;
+    const rawAdjustedTotalDays = Math.max(1, rawBaseDays - netDeltaDays);
+    const adjustedTotalDaysInt = Math.max(1, Math.round(rawAdjustedTotalDays));
+    const remainingDays = Math.max(0, adjustedTotalDaysInt - elapsedDays);
+
+    const baseTargetDateLabel = formatIsoMonthDay(
+      addDaysToIso(anchorDate, Math.max(1, Math.round(rawBaseDays))),
+    );
+    const targetDateLabel = formatIsoMonthDay(addDaysToIso(anchorDate, adjustedTotalDaysInt));
+
+    const savedSeconds = Math.round(netDeltaDays * 86400);
+    const savedDurationText = formatSavedDuration(Math.abs(netDeltaDays));
+    const burnDurationText = formatSavedDuration(burnKcal / pureDietDeficit);
+    const cheatDurationText = formatSavedDuration(cheatKcal / pureDietDeficit);
+    const savedDays = Number(Math.abs(netDeltaDays).toFixed(1));
+    const savedHours = Math.round(Math.abs(netDeltaDays) * 24);
+
     const speedup: ProjectionSpeedup = {
-      actualDaysInt: daysPerJin,
+      anchorDate,
+      anchorLabel,
+      hasWeightAnchor,
+      elapsedDays,
+      remainingDays,
+      actualDaysInt: adjustedTotalDaysInt,
       baseDays,
+      baseTargetDateLabel,
+      targetDateLabel,
+      burnKcal,
+      cheatKcal,
+      netExtraKcal,
       savedDays,
       savedHours,
       savedSeconds,
       savedDurationText,
-      targetDateLabel: d1,
+      burnDurationText,
+      cheatDurationText,
       jinIn30Days,
       usedBurnKcal,
       isRealBurn: hasRealBurn,
       spanDays,
     };
+
+    const prefix =
+      remainingDays <= 0
+        ? '预计已达标'
+        : elapsedDays > 0
+          ? `还剩 ${remainingDays} 天`
+          : `预计 ${remainingDays} 天`;
+    const deltaTag =
+      savedSeconds > 0
+        ? `-${savedDurationText}`
+        : savedSeconds < 0
+          ? `+${savedDurationText}`
+          : '';
     const burnNote =
-      usedBurnKcal <= 0
-        ? '近期暂无运动消耗，当前按纯饮食缺口推算；恢复训练后减重日期会自动提前'
-        : `瘦1斤周期 ${baseDays} - ${savedDurationText}`;
-    projectionText = `🎯 按每周 ${days} 练配合饮食，约 ${daysPerJin} 天后（${d1}）预计瘦 1 斤，坚持 30 天（${d30}）预计可瘦约 ${jinIn30Days} 斤`;
+      netExtraKcal === 0
+        ? `自${anchorLabel}起纯饮食原需 ${baseDays} 天瘦 1 斤`
+        : `瘦1斤周期 原${baseDays}天${deltaTag}`;
+
+    projectionText = `🎯 自${anchorLabel}起配合饮食与运动，预计 ${targetDateLabel} 瘦 1 斤，坚持 30 天（${d30}）预计可瘦约 ${jinIn30Days} 斤`;
     projection = {
-      badge:
-        savedSeconds > 0
-          ? `预计 ${daysPerJin} 天（原${baseDays}天-${savedDurationText}）`
-          : `约 ${daysPerJin} 天（${d1}）瘦 1 斤`,
-      detail:
-        savedSeconds > 0
-          ? `${d1}瘦1斤 · 30天预计 -${jinIn30Days}斤`
-          : `30天（${d30}）预计 -${jinIn30Days} 斤`,
+      badge: `${prefix}（原${baseDays}天${deltaTag}）`,
+      detail: `${targetDateLabel}瘦1斤 · 30天预计 -${jinIn30Days}斤`,
       tone: 'emerald',
       sourceLabel,
       burnNote,

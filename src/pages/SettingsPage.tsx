@@ -40,6 +40,8 @@ interface SettingsPageProps {
   recentAvgBurnKcal?: number;
   recentActiveDays?: number;
   recentSpanDays?: number;
+  anchorWeightDate?: string;
+  burnSinceWeightKcal?: number;
   cumulativeLostJin?: number;
   onUpdateProfile: (patch: Partial<UserProfile>, toastMsg?: string) => Promise<void>;
   onNotify?: (msg: string) => void;
@@ -91,6 +93,8 @@ export function SettingsPage({
   recentAvgBurnKcal,
   recentActiveDays,
   recentSpanDays,
+  anchorWeightDate,
+  burnSinceWeightKcal = 0,
   cumulativeLostJin,
   onUpdateProfile,
   onNotify,
@@ -970,6 +974,8 @@ export function SettingsPage({
         recentAvgBurnKcal={recentAvgBurnKcal}
         recentActiveDays={recentActiveDays}
         recentSpanDays={recentSpanDays}
+        anchorWeightDate={anchorWeightDate}
+        burnSinceWeightKcal={burnSinceWeightKcal}
         cumulativeLostJin={cumulativeLostJin}
         waistCm={form.waistCm}
         neckCm={form.neckCm}

@@ -18,6 +18,8 @@ interface BodyMetricsCardProps {
   recentAvgBurnKcal?: number;
   recentActiveDays?: number;
   recentSpanDays?: number;
+  anchorWeightDate?: string;
+  burnSinceWeightKcal?: number;
   cumulativeLostJin?: number;
   waistCm?: number;
   neckCm?: number;
@@ -97,6 +99,8 @@ export function BodyMetricsCard({
   recentAvgBurnKcal,
   recentActiveDays,
   recentSpanDays,
+  anchorWeightDate,
+  burnSinceWeightKcal = 0,
   cumulativeLostJin = 0,
   waistCm,
   neckCm,
@@ -120,14 +124,20 @@ export function BodyMetricsCard({
   const [noTransition, setNoTransition] = useState(false);
 
   const todayStr = todayDateStr();
+  const anchorDate = anchorWeightDate || todayStr;
   const d14 = new Date();
   d14.setDate(d14.getDate() - 13);
   const start14 = `${d14.getFullYear()}-${String(d14.getMonth() + 1).padStart(2, '0')}-${String(d14.getDate()).padStart(2, '0')}`;
   const recentCheatMeals14 = cheatMeals
     .filter((c) => c.date >= start14 && c.date <= todayStr && c.extraKcal > 0)
     .sort((a, b) => b.createdAt - a.createdAt);
-  const recentExtraTotalKcal = recentCheatMeals14.reduce((s, c) => s + c.extraKcal, 0);
-  const recentAvgExtraIntakeKcal = Math.round(recentExtraTotalKcal / 14);
+  const recentAvgExtraIntakeKcal = Math.round(
+    recentCheatMeals14.reduce((s, c) => s + c.extraKcal, 0) / 14,
+  );
+  const cheatMealsSinceAnchor = cheatMeals
+    .filter((c) => c.date >= anchorDate && c.date <= todayStr && c.extraKcal > 0)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const cheatSinceWeightKcal = cheatMealsSinceAnchor.reduce((s, c) => s + c.extraKcal, 0);
   const today112113 = getToday112113Slot(cycleStartDate, todayStr);
   const [viewCycleKey, setViewCycleKey] = useState<'low' | 'mid' | 'high'>(today112113.key);
 
@@ -181,6 +191,10 @@ export function BodyMetricsCard({
     recentActiveDays,
     recentSpanDays,
     recentAvgExtraIntakeKcal,
+    todayStr,
+    anchorWeightDate,
+    burnSinceWeightKcal,
+    cheatSinceWeightKcal,
     waistCm,
     neckCm,
     hipCm,
@@ -459,19 +473,30 @@ export function BodyMetricsCard({
             </p>
           </div>
 
-          {rec.projection.speedup && rec.projection.speedup.savedSeconds > 0 ? (
+          {rec.projection.speedup ? (
             <button
               type="button"
               onClick={() => setShowSpeedupInfo((v) => !v)}
               className={`rounded-2xl border px-3 py-2 text-right shrink-0 transition-all active:scale-[0.98] ${projStyle}`}
             >
               <p className="text-xs font-bold tabular-nums leading-tight">
-                预计 {rec.projection.speedup.actualDaysInt} 天
+                {rec.projection.speedup.remainingDays <= 0
+                  ? '预计已达标'
+                  : rec.projection.speedup.elapsedDays > 0
+                    ? `还剩 ${rec.projection.speedup.remainingDays} 天`
+                    : `预计 ${rec.projection.speedup.remainingDays} 天`}
                 <span className="font-semibold text-[11px] opacity-90">
                   （原{rec.projection.speedup.baseDays}天
-                  <span className="text-[#EF5335] font-extrabold">
-                    -{rec.projection.speedup.savedDurationText}
-                  </span>
+                  {rec.projection.speedup.savedSeconds > 0 && (
+                    <span className="text-[#EF5335] font-extrabold">
+                      -{rec.projection.speedup.savedDurationText}
+                    </span>
+                  )}
+                  {rec.projection.speedup.savedSeconds < 0 && (
+                    <span className="text-amber-600 font-extrabold">
+                      +{rec.projection.speedup.savedDurationText}
+                    </span>
+                  )}
                   ）
                 </span>
                 <Info className="w-3 h-3 inline-block ml-0.5 opacity-60 align-[-1px]" />
@@ -489,15 +514,35 @@ export function BodyMetricsCard({
           )}
         </div>
 
-        {showSpeedupInfo && rec.projection.speedup && rec.projection.speedup.savedSeconds > 0 && (
+        {showSpeedupInfo && rec.projection.speedup && (
           <div className="rounded-xl bg-emerald-50/75 border border-emerald-100 px-3 py-2 text-[11px] text-slate-600 leading-relaxed tabular-nums">
-            仅靠饮食缺口原本需 <b className="text-slate-800">{rec.projection.speedup.baseDays} 天</b> 瘦 1 斤；
-            {rec.projection.speedup.isRealBurn
-              ? `近${rec.projection.speedup.spanDays}天实测`
-              : '按计划'}
-            日均运动 <b className="text-slate-800">{rec.projection.speedup.usedBurnKcal} kcal</b>，帮你把瘦 1 斤提速了{' '}
-            <b className="text-[#EF5335]">{rec.projection.speedup.savedDurationText}</b>（约提前至{' '}
-            <b className="text-emerald-700">{rec.projection.speedup.targetDateLabel}</b>）。
+            自
+            {rec.projection.speedup.hasWeightAnchor
+              ? `上次称重（${rec.projection.speedup.anchorLabel}）`
+              : '今日'}
+            起，纯饮食瘦 1 斤原需{' '}
+            <b className="text-slate-800">{rec.projection.speedup.baseDays} 天</b>
+            （原定 {rec.projection.speedup.baseTargetDateLabel}）；
+            {rec.projection.speedup.burnKcal > 0 && (
+              <>
+                期间累计运动{' '}
+                <b className="text-slate-800">{rec.projection.speedup.burnKcal} kcal</b>
+                （提速{' '}
+                <b className="text-[#EF5335]">{rec.projection.speedup.burnDurationText}</b>）
+              </>
+            )}
+            {rec.projection.speedup.cheatKcal > 0 && (
+              <>
+                {rec.projection.speedup.burnKcal > 0 ? '，' : '期间'}放纵餐{' '}
+                <b className="text-amber-700">+{rec.projection.speedup.cheatKcal} kcal</b>
+                （推迟{' '}
+                <b className="text-amber-700">{rec.projection.speedup.cheatDurationText}</b>）
+              </>
+            )}
+            {rec.projection.speedup.burnKcal === 0 && rec.projection.speedup.cheatKcal === 0
+              ? '期间暂无运动记录，开练即可实时提速'
+              : ''}
+            ，预计 <b className="text-emerald-700">{rec.projection.speedup.targetDateLabel}</b> 瘦 1 斤。
           </div>
         )}
 
@@ -719,13 +764,13 @@ export function BodyMetricsCard({
               <div className="flex items-center gap-2 min-w-0">
                 <span
                   className={`w-1.5 h-1.5 rounded-full shrink-0 ${
-                    recentExtraTotalKcal > 0 ? 'bg-amber-500' : 'bg-slate-300'
+                    cheatSinceWeightKcal > 0 ? 'bg-amber-500' : 'bg-slate-300'
                   }`}
                 />
                 <span className="text-[11px] font-medium text-slate-700 truncate">
-                  {recentExtraTotalKcal > 0
-                    ? `放纵餐快记 · 近14天 +${recentExtraTotalKcal} kcal（已抵扣预计天数）`
-                    : '放纵餐快记 · 吃超了顺手记一笔，实时同步预计天数'}
+                  {cheatSinceWeightKcal > 0
+                    ? `放纵餐快记 · 本轮 +${cheatSinceWeightKcal} kcal（已实时抵扣）`
+                    : '放纵餐快记 · 吃超了顺手记一笔，实时抵扣本轮预计天数'}
                 </span>
               </div>
               <span className="text-[10px] font-semibold text-amber-700 shrink-0">
@@ -817,9 +862,9 @@ export function BodyMetricsCard({
                   );
                 })()}
 
-                {recentCheatMeals14.length > 0 && (
+                {cheatMealsSinceAnchor.length > 0 && (
                   <div className="pt-1.5 border-t border-amber-200/60 space-y-1 max-h-28 overflow-y-auto">
-                    {recentCheatMeals14.map((item) => (
+                    {cheatMealsSinceAnchor.map((item) => (
                       <div
                         key={item.id}
                         className="flex items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums"

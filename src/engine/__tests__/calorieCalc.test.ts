@@ -148,7 +148,7 @@ describe('calorieCalc', () => {
     const restDay = recommendCalorieGoals({ ...base, fitnessGoal: 'cut', dayType: 'rest' });
     expect(trainDay.intakeKcal).toBeGreaterThan(restDay.intakeKcal);
     expect(trainDay.carbsGrams).toBeGreaterThan(restDay.carbsGrams);
-    expect(trainDay.projectionText).toContain('预计瘦 1 斤');
+    expect(trainDay.projectionText).toContain('瘦 1 斤');
 
     const realHigh = recommendCalorieGoals({
       ...base,
@@ -239,44 +239,29 @@ describe('calorieCalc', () => {
     expect(fastIn112113?.stage).toBe('fast_drop');
   });
 
-  it('explains exercise burn speedup in projection.speedup and formatBurnSpeedup', () => {
+  it('computes anchor-based speedup and cheat-meal offset since latest weight date', () => {
     expect(formatBurnSpeedup(0, 500)).toBeNull();
     const subDay = formatBurnSpeedup(250, 500);
     expect(subDay).toMatchObject({ days: 0.5, hours: 12, shortLabel: '提速 12 小时', compactLabel: '提速 12h' });
     const multiDay = formatBurnSpeedup(1000, 500);
     expect(multiDay).toMatchObject({ days: 2, hours: 48, shortLabel: '提速 2 天（48 小时）', compactLabel: '提速 2天' });
 
-    const planned = recommendCalorieGoals({
+    const withBurn = recommendCalorieGoals({
       weightKg: 78.2,
       heightCm: 173,
       sex: 'male',
       age: 26,
       weeklyDaysGoal: 6,
       fitnessGoal: 'cut',
-      recentActiveDays: 1,
-      recentAvgBurnKcal: 120,
+      todayStr: '2026-12-11',
+      anchorWeightDate: '2026-12-07',
+      burnSinceWeightKcal: 1200,
+      cheatSinceWeightKcal: 0,
     });
-    expect(planned.projection.speedup?.savedDays).toBeGreaterThan(0);
-    expect(planned.projection.speedup?.savedHours).toBeGreaterThan(0);
-    expect(planned.projection.burnNote).toContain('瘦1斤周期');
-
-    const real = recommendCalorieGoals({
-      weightKg: 78.2,
-      heightCm: 173,
-      sex: 'male',
-      age: 26,
-      weeklyDaysGoal: 6,
-      fitnessGoal: 'cut',
-      recentActiveDays: 6,
-      recentSpanDays: 10,
-      recentAvgBurnKcal: 260,
-    });
-    expect(real.projection.speedup?.isRealBurn).toBe(true);
-    expect(real.projection.speedup?.usedBurnKcal).toBe(260);
-    expect(real.projection.speedup?.savedSeconds).toBeGreaterThan(0);
-    expect(real.projection.speedup?.savedDurationText).toMatch(/[天时分秒]/);
-    expect(real.projection.badge).toContain('预计');
-    expect(real.projection.detail).toContain('瘦1斤');
+    expect(withBurn.projection.speedup?.elapsedDays).toBe(4);
+    expect(withBurn.projection.speedup?.savedSeconds).toBeGreaterThan(0);
+    expect(withBurn.projection.speedup?.savedDurationText).toMatch(/[天时分秒]/);
+    expect(withBurn.projection.badge).toContain('还剩');
 
     const withCheat = recommendCalorieGoals({
       weightKg: 78.2,
@@ -285,14 +270,28 @@ describe('calorieCalc', () => {
       age: 26,
       weeklyDaysGoal: 6,
       fitnessGoal: 'cut',
-      recentActiveDays: 6,
-      recentSpanDays: 10,
-      recentAvgBurnKcal: 260,
-      recentAvgExtraIntakeKcal: 100,
+      todayStr: '2026-12-11',
+      anchorWeightDate: '2026-12-07',
+      burnSinceWeightKcal: 1200,
+      cheatSinceWeightKcal: 600,
     });
-    expect(withCheat.dailyDeficitKcal).toBeLessThan(real.dailyDeficitKcal);
-    expect(withCheat.projection.speedup!.actualDaysInt).toBeGreaterThanOrEqual(
-      real.projection.speedup!.actualDaysInt,
+    expect(withCheat.projection.speedup!.savedSeconds).toBeLessThan(
+      withBurn.projection.speedup!.savedSeconds,
     );
+
+    const netDelay = recommendCalorieGoals({
+      weightKg: 78.2,
+      heightCm: 173,
+      sex: 'male',
+      age: 26,
+      weeklyDaysGoal: 6,
+      fitnessGoal: 'cut',
+      todayStr: '2026-12-11',
+      anchorWeightDate: '2026-12-07',
+      burnSinceWeightKcal: 300,
+      cheatSinceWeightKcal: 900,
+    });
+    expect(netDelay.projection.speedup!.savedSeconds).toBeLessThan(0);
+    expect(netDelay.projection.badge).toContain('+');
   });
 });

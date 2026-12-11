@@ -232,6 +232,12 @@ export function App() {
       : 0;
 
   const sortedWeightsAsc = [...weights].sort((a, b) => a.date.localeCompare(b.date));
+  const latestWeightDate =
+    sortedWeightsAsc.length > 0 ? sortedWeightsAsc[sortedWeightsAsc.length - 1].date : undefined;
+  const anchorDateForBurn = latestWeightDate || today;
+  const burnSinceWeightKcal = workouts
+    .filter((w) => w.date >= anchorDateForBurn && w.date <= today && w.totalKcal > 0)
+    .reduce((sum, w) => sum + w.totalKcal, 0);
   const cumulativeLostJin =
     sortedWeightsAsc.length >= 2
       ? Math.max(
@@ -292,6 +298,8 @@ export function App() {
                 recentAvgBurnKcal={recentAvgBurnKcal}
                 recentActiveDays={recentActiveDays}
                 recentSpanDays={recentSpanDays}
+                anchorWeightDate={latestWeightDate}
+                burnSinceWeightKcal={burnSinceWeightKcal}
                 cumulativeLostJin={cumulativeLostJin}
                 onUpdateProfile={handleUpdateProfile}
                 onNotify={showToast}
