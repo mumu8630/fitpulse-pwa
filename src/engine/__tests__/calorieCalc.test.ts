@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILE } from '../../db/database';
-import { calculateItemCalories, evaluateCarbCycleAdvice, getToday112113Slot, recommendCalorieGoals } from '../calorieCalc';
+import { calculateItemCalories, evaluateCarbCycleAdvice, formatBurnSpeedup, getToday112113Slot, recommendCalorieGoals } from '../calorieCalc';
 import { BUILTIN_EXERCISES } from '../exercises';
 
 describe('calorieCalc', () => {
@@ -237,5 +237,62 @@ describe('calorieCalc', () => {
     });
     expect(fastIn112113?.shouldReturnToDual).toBe(true);
     expect(fastIn112113?.stage).toBe('fast_drop');
+  });
+
+  it('explains exercise burn speedup in projection.speedup and formatBurnSpeedup', () => {
+    expect(formatBurnSpeedup(0, 500)).toBeNull();
+    const subDay = formatBurnSpeedup(250, 500);
+    expect(subDay).toMatchObject({ days: 0.5, hours: 12, shortLabel: '提速 12 小时', compactLabel: '提速 12h' });
+    const multiDay = formatBurnSpeedup(1000, 500);
+    expect(multiDay).toMatchObject({ days: 2, hours: 48, shortLabel: '提速 2 天（48 小时）', compactLabel: '提速 2天' });
+
+    const planned = recommendCalorieGoals({
+      weightKg: 78.2,
+      heightCm: 173,
+      sex: 'male',
+      age: 26,
+      weeklyDaysGoal: 6,
+      fitnessGoal: 'cut',
+      recentActiveDays: 1,
+      recentAvgBurnKcal: 120,
+    });
+    expect(planned.projection.speedup?.savedDays).toBeGreaterThan(0);
+    expect(planned.projection.speedup?.savedHours).toBeGreaterThan(0);
+    expect(planned.projection.burnNote).toContain('瘦1斤周期');
+
+    const real = recommendCalorieGoals({
+      weightKg: 78.2,
+      heightCm: 173,
+      sex: 'male',
+      age: 26,
+      weeklyDaysGoal: 6,
+      fitnessGoal: 'cut',
+      recentActiveDays: 6,
+      recentSpanDays: 10,
+      recentAvgBurnKcal: 260,
+    });
+    expect(real.projection.speedup?.isRealBurn).toBe(true);
+    expect(real.projection.speedup?.usedBurnKcal).toBe(260);
+    expect(real.projection.speedup?.savedSeconds).toBeGreaterThan(0);
+    expect(real.projection.speedup?.savedDurationText).toMatch(/[天时分秒]/);
+    expect(real.projection.badge).toContain('预计');
+    expect(real.projection.detail).toContain('瘦1斤');
+
+    const withCheat = recommendCalorieGoals({
+      weightKg: 78.2,
+      heightCm: 173,
+      sex: 'male',
+      age: 26,
+      weeklyDaysGoal: 6,
+      fitnessGoal: 'cut',
+      recentActiveDays: 6,
+      recentSpanDays: 10,
+      recentAvgBurnKcal: 260,
+      recentAvgExtraIntakeKcal: 100,
+    });
+    expect(withCheat.dailyDeficitKcal).toBeLessThan(real.dailyDeficitKcal);
+    expect(withCheat.projection.speedup!.actualDaysInt).toBeGreaterThanOrEqual(
+      real.projection.speedup!.actualDaysInt,
+    );
   });
 });

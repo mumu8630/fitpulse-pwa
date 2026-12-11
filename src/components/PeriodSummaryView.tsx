@@ -7,11 +7,13 @@ import {
   Footprints,
   Scale,
   Trophy,
+  Zap,
 } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { Bar, BarChart, CartesianGrid, Cell, ResponsiveContainer, XAxis, YAxis } from 'recharts';
 import { todayDateStr } from '../db/database';
 import type { WeightLog, WorkoutLog } from '../db/types';
+import { formatBurnSpeedup } from '../engine/calorieCalc';
 import {
   addDaysToDateKey,
   buildPeriodSummary,
@@ -23,6 +25,7 @@ import {
 interface PeriodSummaryViewProps {
   workouts: WorkoutLog[];
   weights: WeightLog[];
+  dailyDeficitKcal?: number;
 }
 
 const MODES: Array<{ id: SummaryMode; label: string }> = [
@@ -99,7 +102,7 @@ function formatShortDate(dateStr: string): string {
   return `${Number(m)}月${Number(d)}日`;
 }
 
-export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps) {
+export function PeriodSummaryView({ workouts, weights, dailyDeficitKcal = 500 }: PeriodSummaryViewProps) {
   const today = todayDateStr();
   const currentYear = Number(today.slice(0, 4));
 
@@ -175,6 +178,8 @@ export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps)
     report.totalKcal > 0 ? Math.round((report.strengthKcal / report.totalKcal) * 100) : 0;
   const aerobicPct = report.totalKcal > 0 ? Math.max(0, 100 - anaerobicPct) : 0;
   const persona = getTrainingPersona(anaerobicPct, aerobicPct, report.totalKcal);
+  const reportSpeedup = formatBurnSpeedup(report.totalKcal, dailyDeficitKcal);
+  const activeBarSpeedup = activeBar ? formatBurnSpeedup(activeBar.totalKcal, dailyDeficitKcal) : null;
 
   return (
     <div className="space-y-4">
@@ -318,6 +323,14 @@ export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps)
               </span>
               <span className="text-xs font-medium text-slate-500">千卡</span>
             </div>
+            {activeBarSpeedup && (
+              <div className="pt-0.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums">
+                  <Zap className="w-3 h-3 shrink-0" />
+                  减重{activeBarSpeedup.shortLabel}
+                </span>
+              </div>
+            )}
             {mode === 'year' && activeBar.month && (
               <div className="flex items-center justify-center gap-2 pt-0.5">
                 {activeBar.activeDays > 0 ? (
@@ -361,6 +374,14 @@ export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps)
                   ? `共 ${report.totalSessions} 次训练 · ${formatDuration(report.totalDurationMin)}`
                   : `活跃 ${report.activeDays} 天 · 日均 ${report.avgDailyKcal} 千卡`}
             </p>
+            {reportSpeedup && (
+              <div className="pt-0.5">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 text-emerald-700 px-2.5 py-0.5 text-[10px] font-semibold tabular-nums">
+                  <Zap className="w-3 h-3 shrink-0" />
+                  减重{reportSpeedup.shortLabel}
+                </span>
+              </div>
+            )}
           </div>
         )}
 
@@ -452,7 +473,12 @@ export function PeriodSummaryView({ workouts, weights }: PeriodSummaryViewProps)
             <span>有氧 {report.totalCardioKm} km</span>
           </div>
           {report.totalKcal > 0 && (
-            <span className="font-semibold text-[#EF5335]">≈ 燃脂 {report.fatJin} 斤</span>
+            <span className="font-semibold text-[#EF5335]">
+              ≈ 燃脂 {report.fatJin} 斤
+              {reportSpeedup && (
+                <span className="text-emerald-600 ml-1.5">· ⚡ {reportSpeedup.compactLabel}</span>
+              )}
+            </span>
           )}
         </div>
       </section>

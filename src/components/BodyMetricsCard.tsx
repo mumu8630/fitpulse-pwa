@@ -1,8 +1,9 @@
-import { RotateCw, Sparkles, Utensils } from 'lucide-react';
+import { Plus, RotateCw, Sparkles, Trash2, Utensils } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import Body from 'react-muscle-highlighter';
-import type { ActivityLevel, DietMode, FitnessGoal, WeightLog } from '../db/types';
-import { evaluateCarbCycleAdvice, getToday112113Slot, recommendCalorieGoals } from '../engine/calorieCalc';
+import { createId, todayDateStr } from '../db/database';
+import type { ActivityLevel, CheatMealLog, DietMode, FitnessGoal, WeightLog } from '../db/types';
+import { evaluateCarbCycleAdvice, formatSavedDuration, getToday112113Slot, recommendCalorieGoals } from '../engine/calorieCalc';
 
 interface BodyMetricsCardProps {
   heightCm: number;
@@ -23,6 +24,8 @@ interface BodyMetricsCardProps {
   hipCm?: number;
   dietMode?: DietMode;
   cycleStartDate?: string;
+  cheatMeals?: CheatMealLog[];
+  onSaveCheatMeals?: (next: CheatMealLog[], toastMsg?: string) => Promise<void> | void;
   onChangeDietMode?: (mode: DietMode, resetStartDate?: string) => void;
   onApplyGoals: (dailyKcalGoal: number, weeklyKcalGoal: number) => void;
 }
@@ -100,6 +103,8 @@ export function BodyMetricsCard({
   hipCm,
   dietMode = 'dual',
   cycleStartDate,
+  cheatMeals = [],
+  onSaveCheatMeals,
   onChangeDietMode,
   onApplyGoals,
 }: BodyMetricsCardProps) {
@@ -107,11 +112,21 @@ export function BodyMetricsCard({
   const [viewDayType, setViewDayType] = useState<'train' | 'rest'>(todayDayType);
   const [activeNutrient, setActiveNutrient] = useState<NutrientKey | null>(null);
   const [showCarbCycle, setShowCarbCycle] = useState(false);
+  const [showCheatMeal, setShowCheatMeal] = useState(false);
+  const [cheatKcalInput, setCheatKcalInput] = useState('600');
+  const [cheatLabelInput, setCheatLabelInput] = useState('');
   const [tipIdx, setTipIdx] = useState(0);
   const [noTransition, setNoTransition] = useState(false);
 
-  const nowDate = new Date();
-  const todayStr = `${nowDate.getFullYear()}-${String(nowDate.getMonth() + 1).padStart(2, '0')}-${String(nowDate.getDate()).padStart(2, '0')}`;
+  const todayStr = todayDateStr();
+  const d14 = new Date();
+  d14.setDate(d14.getDate() - 13);
+  const start14 = `${d14.getFullYear()}-${String(d14.getMonth() + 1).padStart(2, '0')}-${String(d14.getDate()).padStart(2, '0')}`;
+  const recentCheatMeals14 = cheatMeals
+    .filter((c) => c.date >= start14 && c.date <= todayStr && c.extraKcal > 0)
+    .sort((a, b) => b.createdAt - a.createdAt);
+  const recentExtraTotalKcal = recentCheatMeals14.reduce((s, c) => s + c.extraKcal, 0);
+  const recentAvgExtraIntakeKcal = Math.round(recentExtraTotalKcal / 14);
   const today112113 = getToday112113Slot(cycleStartDate, todayStr);
   const [viewCycleKey, setViewCycleKey] = useState<'low' | 'mid' | 'high'>(today112113.key);
 
@@ -164,6 +179,7 @@ export function BodyMetricsCard({
     recentAvgBurnKcal,
     recentActiveDays,
     recentSpanDays,
+    recentAvgExtraIntakeKcal,
     waistCm,
     neckCm,
     hipCm,
@@ -443,8 +459,29 @@ export function BodyMetricsCard({
           </div>
 
           <div className={`rounded-2xl border px-3 py-2 text-right shrink-0 ${projStyle}`}>
-            <p className="text-xs font-bold tabular-nums leading-tight">{rec.projection.badge}</p>
-            <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">{rec.projection.detail}</p>
+            {rec.projection.speedup && rec.projection.speedup.savedSeconds > 0 ? (
+              <>
+                <p className="text-xs font-bold tabular-nums leading-tight">
+                  预计 {rec.projection.speedup.actualDaysInt} 天
+                  <span className="font-semibold text-[11px] opacity-90">
+                    （{rec.projection.speedup.baseDays}
+                    <span className="text-[#EF5335] font-extrabold">
+                      -{rec.projection.speedup.savedDurationText}
+                    </span>
+                    ）
+                  </span>
+                </p>
+                <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">
+                  {rec.projection.speedup.targetDateLabel}瘦1斤 · 30天预计 -
+                  {rec.projection.speedup.jinIn30Days}斤
+                </p>
+              </>
+            ) : (
+              <>
+                <p className="text-xs font-bold tabular-nums leading-tight">{rec.projection.badge}</p>
+                <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">{rec.projection.detail}</p>
+              </>
+            )}
           </div>
         </div>
 
@@ -651,6 +688,146 @@ export function BodyMetricsCard({
                     </div>
                   )}
                 </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {onSaveCheatMeals && (
+          <div className="space-y-2">
+            <button
+              type="button"
+              onClick={() => setShowCheatMeal((prev) => !prev)}
+              className="w-full flex items-center justify-between gap-2 rounded-2xl border border-slate-200/80 bg-slate-50 px-3 py-2 text-left transition-all hover:bg-slate-100/70"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <span
+                  className={`w-1.5 h-1.5 rounded-full shrink-0 ${
+                    recentExtraTotalKcal > 0 ? 'bg-amber-500' : 'bg-slate-300'
+                  }`}
+                />
+                <span className="text-[11px] font-medium text-slate-700 truncate">
+                  {recentExtraTotalKcal > 0
+                    ? `放纵餐快记 · 近14天 +${recentExtraTotalKcal} kcal（已抵扣预计天数）`
+                    : '放纵餐快记 · 吃超了顺手记一笔，实时同步预计天数'}
+                </span>
+              </div>
+              <span className="text-[10px] font-semibold text-amber-700 shrink-0">
+                {showCheatMeal ? '收起' : '+ 记一笔'}
+              </span>
+            </button>
+
+            {showCheatMeal && (
+              <div className="rounded-2xl border border-amber-100 bg-amber-50/45 p-3 space-y-2.5 text-xs">
+                <div className="flex items-center gap-1.5 flex-wrap">
+                  {(
+                    [
+                      [300, '小超标', '🧋'],
+                      [600, '聚餐火锅', '🍲'],
+                      [1000, '大放纵', '🍔'],
+                    ] as const
+                  ).map(([kcalVal, lbl, emoji]) => (
+                    <button
+                      key={kcalVal}
+                      type="button"
+                      onClick={() => {
+                        setCheatKcalInput(String(kcalVal));
+                        setCheatLabelInput(lbl);
+                      }}
+                      className={`rounded-lg px-2 py-1 text-[11px] font-semibold border transition-all ${
+                        cheatKcalInput === String(kcalVal)
+                          ? 'bg-amber-500 text-white border-amber-500 shadow-xs'
+                          : 'bg-white text-slate-700 border-amber-200/80 hover:bg-amber-50'
+                      }`}
+                    >
+                      {emoji} {lbl} +{kcalVal}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="number"
+                    min={50}
+                    max={5000}
+                    step={50}
+                    value={cheatKcalInput}
+                    onChange={(e) => setCheatKcalInput(e.target.value)}
+                    placeholder="额外 kcal"
+                    className="w-24 rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs font-semibold text-slate-800 tabular-nums focus:outline-none focus:ring-2 focus:ring-amber-300"
+                  />
+                  <input
+                    type="text"
+                    maxLength={16}
+                    value={cheatLabelInput}
+                    onChange={(e) => setCheatLabelInput(e.target.value)}
+                    placeholder="备注（如：火锅）"
+                    className="flex-1 min-w-0 rounded-xl border border-amber-200 bg-white px-2.5 py-1.5 text-xs text-slate-700 focus:outline-none focus:ring-2 focus:ring-amber-300"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const val = Math.round(Number(cheatKcalInput));
+                      if (!Number.isFinite(val) || val <= 0) return;
+                      const entry: CheatMealLog = {
+                        id: createId('cm'),
+                        date: todayStr,
+                        extraKcal: val,
+                        label: cheatLabelInput.trim() || undefined,
+                        createdAt: Date.now(),
+                      };
+                      const next = [entry, ...cheatMeals].slice(0, 60);
+                      setCheatLabelInput('');
+                      void onSaveCheatMeals(next, `已记录放纵餐 +${val} kcal，预计天数已同步`);
+                    }}
+                    className="inline-flex items-center gap-1 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-xs font-semibold shrink-0 active:scale-95 transition-transform"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    记录
+                  </button>
+                </div>
+
+                {(() => {
+                  const previewKcal = Math.round(Number(cheatKcalInput));
+                  if (!Number.isFinite(previewKcal) || previewKcal <= 0) return null;
+                  const delayText = formatSavedDuration(
+                    previewKcal / Math.max(250, Math.abs(rec.dailyDeficitKcal) || 500),
+                  );
+                  const runKm = (previewKcal / Math.max(40, weightKg * 1.036)).toFixed(1);
+                  return (
+                    <p className="text-[11px] text-amber-800/85 tabular-nums">
+                      ≈ 瘦1斤推迟 <b>{delayText}</b> · 慢跑约 <b>{runKm} 公里</b> 可抵消
+                    </p>
+                  );
+                })()}
+
+                {recentCheatMeals14.length > 0 && (
+                  <div className="pt-1.5 border-t border-amber-200/60 space-y-1 max-h-28 overflow-y-auto">
+                    {recentCheatMeals14.map((item) => (
+                      <div
+                        key={item.id}
+                        className="flex items-center justify-between gap-2 text-[11px] text-slate-600 tabular-nums"
+                      >
+                        <span className="truncate">
+                          <span className="text-slate-400 mr-1.5">{item.date.slice(5)}</span>
+                          <span className="font-medium text-slate-700">{item.label || '放纵餐'}</span>
+                          <span className="text-amber-700 font-semibold ml-1.5">+{item.extraKcal} kcal</span>
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = cheatMeals.filter((c) => c.id !== item.id);
+                            void onSaveCheatMeals(next, '已删除该条放纵餐记录');
+                          }}
+                          className="p-1 text-slate-400 hover:text-rose-500 shrink-0"
+                          aria-label="删除放纵餐记录"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                )}
               </div>
             )}
           </div>

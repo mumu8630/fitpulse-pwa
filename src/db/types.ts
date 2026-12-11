@@ -64,6 +64,14 @@ export type FitnessGoal = 'cut' | 'maintain' | 'bulk';
 export type ActivityLevel = 'sedentary' | 'light' | 'moderate';
 export type DietMode = 'dual' | 'cycle112113';
 
+export interface CheatMealLog {
+  id: string;
+  date: string; // YYYY-MM-DD
+  extraKcal: number;
+  label?: string;
+  createdAt: number;
+}
+
 export interface UserProfile {
   id: 'default';
   weightKg: number;
@@ -75,6 +83,7 @@ export interface UserProfile {
   activityLevel?: ActivityLevel;
   dietMode?: DietMode;
   cycleStartDate?: string;
+  cheatMeals?: CheatMealLog[];
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;

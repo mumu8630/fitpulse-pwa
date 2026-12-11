@@ -10,6 +10,7 @@ import {
   TrendingDown,
   TrendingUp,
   X,
+  Zap,
 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import {
@@ -26,6 +27,7 @@ import {
 } from 'recharts';
 import type { UserProfile, WeightLog, WorkoutLog } from '../db/types';
 import { PeriodSummaryView } from '../components/PeriodSummaryView';
+import { formatBurnSpeedup, recommendCalorieGoals } from '../engine/calorieCalc';
 import {
   buildCalorieTrend,
   buildCardioMileageTrend,
@@ -158,6 +160,28 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
   const [pinnedCalorie, setPinnedCalorie] = useState<CalorieTrendPoint | null>(null);
   const [pinnedHeatmap, setPinnedHeatmap] = useState<HeatmapCell | null>(null);
   const [pinnedDuration, setPinnedDuration] = useState<DurationTrendPoint | null>(null);
+
+  const refDailyDeficit = useMemo(
+    () =>
+      recommendCalorieGoals({
+        weightKg: profile.weightKg,
+        heightCm: profile.heightCm,
+        sex: profile.sex,
+        age: profile.age,
+        weeklyDaysGoal: profile.weeklyDaysGoal,
+        fitnessGoal: profile.fitnessGoal,
+        activityLevel: profile.activityLevel,
+      }).dailyDeficitKcal,
+    [
+      profile.weightKg,
+      profile.heightCm,
+      profile.sex,
+      profile.age,
+      profile.weeklyDaysGoal,
+      profile.fitnessGoal,
+      profile.activityLevel,
+    ],
+  );
   const [pinnedCardio, setPinnedCardio] = useState<{ label: string; distanceKm: number; sessions: number } | null>(
     null,
   );
@@ -677,7 +701,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
       </div>
 
       {activeTab === 'summary' ? (
-        <PeriodSummaryView workouts={workouts} weights={weights} />
+        <PeriodSummaryView workouts={workouts} weights={weights} dailyDeficitKcal={refDailyDeficit} />
       ) : (
         <>
           {/* Range Selector + Customize Button */}
@@ -793,6 +817,16 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
           <p className="mt-1 text-[11px] text-slate-500 tabular-nums">
             日均 {calorieTrend.avgDailyKcal} kcal · ≈ {(calorieTrend.totalKcal / 260).toFixed(1)}杯🧋
           </p>
+          {(() => {
+            const sp = formatBurnSpeedup(calorieTrend.totalKcal, refDailyDeficit);
+            if (!sp) return null;
+            return (
+              <p className="mt-1.5 inline-flex items-center gap-1 rounded-lg bg-emerald-50 text-emerald-700 px-1.5 py-0.5 text-[10px] font-semibold tabular-nums">
+                <Zap className="w-3 h-3 shrink-0" />
+                减重{sp.shortLabel}
+              </p>
+            );
+          })()}
         </div>
 
         <div className="rounded-2xl bg-white border border-slate-200/80 p-3.5 shadow-xs">

@@ -976,6 +976,11 @@ export function SettingsPage({
         hipCm={form.hipCm}
         dietMode={form.dietMode ?? 'dual'}
         cycleStartDate={form.cycleStartDate}
+        cheatMeals={form.cheatMeals ?? []}
+        onSaveCheatMeals={async (nextCheatMeals, toastMsg) => {
+          setForm((prev) => ({ ...prev, cheatMeals: nextCheatMeals }));
+          await onUpdateProfile({ cheatMeals: nextCheatMeals }, toastMsg);
+        }}
         onChangeDietMode={async (nextMode, resetStartDate) => {
           const nextStart =
             nextMode === 'cycle112113'

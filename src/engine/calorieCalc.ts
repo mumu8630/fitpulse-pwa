@@ -109,6 +109,52 @@ export function calculateItemCalories(
   };
 }
 
+export interface BurnSpeedup {
+  days: number;
+  hours: number;
+  shortLabel: string;
+  compactLabel: string;
+}
+
+export function formatBurnSpeedup(kcal: number, refDailyDeficitKcal = 500): BurnSpeedup | null {
+  if (!Number.isFinite(kcal) || kcal <= 0) return null;
+  const safeDeficit = Math.max(250, Math.abs(refDailyDeficitKcal) || 500);
+  const rawDays = kcal / safeDeficit;
+  const rawHours = rawDays * 24;
+  const days = Number(rawDays.toFixed(1));
+  const hours = rawHours >= 10 ? Math.round(rawHours) : Number(rawHours.toFixed(1));
+  const shortLabel = rawDays < 1 ? `提速 ${hours} 小时` : `提速 ${days} 天（${hours} 小时）`;
+  const compactLabel = rawDays < 1 ? `提速 ${hours}h` : `提速 ${days}天`;
+  return { days, hours, shortLabel, compactLabel };
+}
+
+export function formatSavedDuration(savedDays: number): string {
+  const totalSec = Math.max(0, Math.round(savedDays * 86400));
+  if (totalSec <= 0) return '0秒';
+  const d = Math.floor(totalSec / 86400);
+  const h = Math.floor((totalSec % 86400) / 3600);
+  const m = Math.floor((totalSec % 3600) / 60);
+  const s = totalSec % 60;
+  if (d >= 1) return `${d}天${h}时${m}分`;
+  if (h >= 1) return `${h}时${m}分${s}秒`;
+  if (m >= 1) return `${m}分${s}秒`;
+  return `${s}秒`;
+}
+
+export interface ProjectionSpeedup {
+  actualDaysInt: number;
+  baseDays: number;
+  savedDays: number;
+  savedHours: number;
+  savedSeconds: number;
+  savedDurationText: string;
+  targetDateLabel: string;
+  jinIn30Days: number;
+  usedBurnKcal: number;
+  isRealBurn: boolean;
+  spanDays: number;
+}
+
 export function recommendCalorieGoals(input: {
   weightKg: number;
   heightCm: number;
@@ -122,6 +168,7 @@ export function recommendCalorieGoals(input: {
   recentAvgBurnKcal?: number;
   recentActiveDays?: number;
   recentSpanDays?: number;
+  recentAvgExtraIntakeKcal?: number;
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
@@ -151,6 +198,8 @@ export function recommendCalorieGoals(input: {
     detail: string;
     tone: 'emerald' | 'indigo' | 'slate';
     sourceLabel: string;
+    burnNote: string;
+    speedup?: ProjectionSpeedup;
   };
   idealWeightMin: number;
   idealWeightMax: number;
@@ -300,8 +349,20 @@ export function recommendCalorieGoals(input: {
 
   const trainIntake = baseIntakeKcal + 100;
   const restIntake = Math.max(restFloor, baseIntakeKcal - 150);
-  const avgPlannedIntake = (trainIntake * days + restIntake * (7 - days)) / 7;
+  const extraAvgIntake =
+    typeof input.recentAvgExtraIntakeKcal === 'number' &&
+    Number.isFinite(input.recentAvgExtraIntakeKcal) &&
+    input.recentAvgExtraIntakeKcal > 0
+      ? Math.round(input.recentAvgExtraIntakeKcal)
+      : 0;
+  const avgPlannedIntake =
+    (trainIntake * days + restIntake * (7 - days)) / 7 + extraAvgIntake;
   const dailyNetDeficit = Math.round(dailyTotalOut - avgPlannedIntake);
+
+  const usedBurnKcal = hasRealBurn
+    ? Math.round(input.recentAvgBurnKcal!)
+    : Math.round((dailyKcalGoal * days) / 7);
+  const dietOnlyDeficit = Math.round(tdee - avgPlannedIntake);
 
   let dailyDeficitKcal = dailyNetDeficit;
   let projectionText: string;
@@ -310,6 +371,8 @@ export function recommendCalorieGoals(input: {
     detail: string;
     tone: 'emerald' | 'indigo' | 'slate';
     sourceLabel: string;
+    burnNote: string;
+    speedup?: ProjectionSpeedup;
   };
   if (goal === 'cut' || dailyNetDeficit >= 150) {
     const safeDeficit = Math.max(150, dailyNetDeficit);
@@ -318,12 +381,50 @@ export function recommendCalorieGoals(input: {
     const jinIn30Days = Number(((safeDeficit * 30) / 3850).toFixed(1));
     const d1 = formatFutureMonthDay(daysPerJin);
     const d30 = formatFutureMonthDay(30);
+    const rawActualDays = 3850 / safeDeficit;
+    const rawBaseDays =
+      dietOnlyDeficit >= 150
+        ? 3850 / dietOnlyDeficit
+        : rawActualDays + usedBurnKcal / Math.max(250, safeDeficit);
+    const rawSavedDays = usedBurnKcal > 0 ? Math.max(0, rawBaseDays - rawActualDays) : 0;
+    const baseDays = Number(rawBaseDays.toFixed(1));
+    const savedDays = Number(rawSavedDays.toFixed(1));
+    const rawSavedHours = rawSavedDays * 24;
+    const savedHours =
+      rawSavedHours >= 10 ? Math.round(rawSavedHours) : Number(rawSavedHours.toFixed(1));
+    const savedSeconds = Math.max(0, Math.round(rawSavedDays * 86400));
+    const savedDurationText = formatSavedDuration(rawSavedDays);
+    const speedup: ProjectionSpeedup = {
+      actualDaysInt: daysPerJin,
+      baseDays,
+      savedDays,
+      savedHours,
+      savedSeconds,
+      savedDurationText,
+      targetDateLabel: d1,
+      jinIn30Days,
+      usedBurnKcal,
+      isRealBurn: hasRealBurn,
+      spanDays,
+    };
+    const burnNote =
+      usedBurnKcal <= 0
+        ? '近期暂无运动消耗，当前按纯饮食缺口推算；恢复训练后减重日期会自动提前'
+        : `瘦1斤周期 ${baseDays} - ${savedDurationText}`;
     projectionText = `🎯 按每周 ${days} 练配合饮食，约 ${daysPerJin} 天后（${d1}）预计瘦 1 斤，坚持 30 天（${d30}）预计可瘦约 ${jinIn30Days} 斤`;
     projection = {
-      badge: `约 ${daysPerJin} 天（${d1}）瘦 1 斤`,
-      detail: `30天（${d30}）预计 -${jinIn30Days} 斤`,
+      badge:
+        savedSeconds > 0
+          ? `预计 ${daysPerJin} 天（${baseDays}-${savedDurationText}）`
+          : `约 ${daysPerJin} 天（${d1}）瘦 1 斤`,
+      detail:
+        savedSeconds > 0
+          ? `${d1}瘦1斤 · 30天预计 -${jinIn30Days}斤`
+          : `30天（${d30}）预计 -${jinIn30Days} 斤`,
       tone: 'emerald',
       sourceLabel,
+      burnNote,
+      speedup,
     };
   } else if (goal === 'bulk') {
     const surplus = Math.max(120, Math.round(avgPlannedIntake - dailyTotalOut));
@@ -336,6 +437,7 @@ export function recommendCalorieGoals(input: {
       detail: `目标日 ${d30} · 稳步增肌`,
       tone: 'indigo',
       sourceLabel,
+      burnNote: `${hasRealBurn ? `已结合近${spanDays}天日均运动 ${usedBurnKcal} kcal` : `已结合计划日均运动 ${usedBurnKcal} kcal`} 共同推算`,
     };
   } else {
     const d30 = formatFutureMonthDay(30);
@@ -345,6 +447,7 @@ export function recommendCalorieGoals(input: {
       detail: `至 ${d30} 线条更紧致`,
       tone: 'slate',
       sourceLabel,
+      burnNote: `${hasRealBurn ? `已结合近${spanDays}天日均运动 ${usedBurnKcal} kcal` : `已结合计划日均运动 ${usedBurnKcal} kcal`} 共同推算`,
     };
   }
 
