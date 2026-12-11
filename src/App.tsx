@@ -19,8 +19,8 @@ import {
   updateProfile,
   upsertWeight,
 } from './db/database';
-import type { CustomExercise, UserProfile, WeightLog, WorkoutLog, WorkoutPlan } from './db/types';
-import { loadCloudSyncConfig, pushCloudBackup } from './engine/cloudSync';
+import type { CustomExercise, DietCloudPayload, UserProfile, WeightLog, WorkoutLog, WorkoutPlan } from './db/types';
+import { loadCachedDietData, loadCloudSyncConfig, pullDietCloudData, pushCloudBackup } from './engine/cloudSync';
 import { parseSyncHash } from './engine/huaweiSync';
 import { resolveScheduleForDate } from './engine/planParser';
 import { HistoryPage } from './pages/HistoryPage';
@@ -35,6 +35,7 @@ export function App() {
   const [weights, setWeights] = useState<WeightLog[]>([]);
   const [customExercises, setCustomExercises] = useState<CustomExercise[]>([]);
   const [plan, setPlan] = useState<WorkoutPlan>(DEFAULT_SPLIT_PLAN);
+  const [dietData, setDietData] = useState<DietCloudPayload>(() => loadCachedDietData());
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [weightMilestone, setWeightMilestone] = useState<WeightMilestoneInfo | null>(null);
   const [ready, setReady] = useState(false);
@@ -130,13 +131,26 @@ export function App() {
     [refreshAll],
   );
 
+  const refreshDiet = useCallback(async (notify = false) => {
+    const cfg = loadCloudSyncConfig();
+    if (cfg.syncKey.trim().length < 4) return;
+    const res = await pullDietCloudData(cfg.syncKey);
+    if (res.ok && res.data) {
+      setDietData(res.data);
+      if (notify) showToast(res.message);
+    } else if (notify) {
+      showToast(res.message);
+    }
+  }, [showToast]);
+
   useEffect(() => {
     void (async () => {
       const p = await refreshAll();
       setReady(true);
       await handleHashSync(p);
+      await refreshDiet(false);
     })();
-  }, [refreshAll, handleHashSync]);
+  }, [refreshAll, handleHashSync, refreshDiet]);
 
   useEffect(() => {
     const onHash = () => {
@@ -268,6 +282,8 @@ export function App() {
                 workouts={workouts}
                 weights={weights}
                 customExercises={customExercises}
+                dietDays={dietData.days}
+                onRefreshDiet={() => refreshDiet(true)}
                 onSaveWorkout={handleSaveWorkout}
                 onDeleteWorkout={handleDeleteWorkout}
                 onSaveWeight={handleSaveWeight}

@@ -12,10 +12,20 @@ interface WorkerEnv {
   ASSETS: AssetsFetcher;
 }
 
+const CORS_HEADERS: Record<string, string> = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type, X-Sync-Key',
+  'Access-Control-Max-Age': '86400',
+};
+
 function jsonRes(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+    },
   });
 }
 
@@ -27,13 +37,16 @@ async function hashSyncKey(rawKey: string): Promise<string> {
     .join('');
 }
 
-async function resolveStorageKey(request: Request): Promise<{ key?: string; errorRes?: Response }> {
+async function resolveStorageKey(
+  request: Request,
+  prefix = 'fitpulse:backup:',
+): Promise<{ key?: string; errorRes?: Response }> {
   const raw = (request.headers.get('X-Sync-Key') || '').trim();
   if (raw.length < 4) {
     return { errorRes: jsonRes({ error: '同步口令至少需要 4 位字符', code: 'INVALID_KEY' }, 400) };
   }
   const hex = await hashSyncKey(raw);
-  return { key: `fitpulse:backup:${hex}` };
+  return { key: `${prefix}${hex}` };
 }
 
 async function handleGet(request: Request, env: WorkerEnv): Promise<Response> {
@@ -50,7 +63,10 @@ async function handleGet(request: Request, env: WorkerEnv): Promise<Response> {
   }
   return new Response(stored, {
     status: 200,
-    headers: { 'Content-Type': 'application/json; charset=utf-8' },
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+    },
   });
 }
 
@@ -79,15 +95,75 @@ async function handlePut(request: Request, env: WorkerEnv): Promise<Response> {
   return jsonRes({ ok: true, updatedAt: Date.now() }, 200);
 }
 
+async function handleDietGet(request: Request, env: WorkerEnv): Promise<Response> {
+  const kv = env.FITPULSE_KV;
+  if (!kv) {
+    return jsonRes({ error: '尚未在 Cloudflare 控制台绑定 FITPULSE_KV 存储', code: 'KV_NOT_BOUND' }, 503);
+  }
+  const { key, errorRes } = await resolveStorageKey(request, 'fitpulse:diet:');
+  if (!key) return errorRes!;
+
+  const stored = await kv.get(key);
+  if (!stored) {
+    return jsonRes({ days: {}, updatedAt: 0 }, 200);
+  }
+  return new Response(stored, {
+    status: 200,
+    headers: {
+      'Content-Type': 'application/json; charset=utf-8',
+      ...CORS_HEADERS,
+    },
+  });
+}
+
+async function handleDietPut(request: Request, env: WorkerEnv): Promise<Response> {
+  const kv = env.FITPULSE_KV;
+  if (!kv) {
+    return jsonRes({ error: '尚未在 Cloudflare 控制台绑定 FITPULSE_KV 存储', code: 'KV_NOT_BOUND' }, 503);
+  }
+  const { key, errorRes } = await resolveStorageKey(request, 'fitpulse:diet:');
+  if (!key) return errorRes!;
+
+  const bodyText = await request.text();
+  if (bodyText.length > 2 * 1024 * 1024) {
+    return jsonRes({ error: '饮食记录体积超过 2MB 上限', code: 'PAYLOAD_TOO_LARGE' }, 413);
+  }
+  try {
+    const parsed = JSON.parse(bodyText) as { days?: unknown };
+    if (!parsed || typeof parsed.days !== 'object' || parsed.days === null) {
+      return jsonRes({ error: '无效的饮食数据格式', code: 'INVALID_PAYLOAD' }, 400);
+    }
+  } catch {
+    return jsonRes({ error: 'JSON 解析失败', code: 'INVALID_JSON' }, 400);
+  }
+
+  await kv.put(key, bodyText);
+  return jsonRes({ ok: true, updatedAt: Date.now() }, 200);
+}
+
 export default {
   async fetch(request: Request, env: WorkerEnv): Promise<Response> {
     const url = new URL(request.url);
+    if (url.pathname === '/api/sync' || url.pathname === '/api/diet') {
+      if (request.method === 'OPTIONS') {
+        return new Response(null, { status: 204, headers: CORS_HEADERS });
+      }
+    }
     if (url.pathname === '/api/sync') {
       if (request.method === 'GET') {
         return handleGet(request, env);
       }
       if (request.method === 'PUT') {
         return handlePut(request, env);
+      }
+      return jsonRes({ error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' }, 405);
+    }
+    if (url.pathname === '/api/diet') {
+      if (request.method === 'GET') {
+        return handleDietGet(request, env);
+      }
+      if (request.method === 'PUT') {
+        return handleDietPut(request, env);
       }
       return jsonRes({ error: 'Method Not Allowed', code: 'METHOD_NOT_ALLOWED' }, 405);
     }

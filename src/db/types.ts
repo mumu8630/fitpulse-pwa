@@ -151,3 +151,33 @@ export interface CustomRingtone {
   blob: Blob;
   updatedAt: number;
 }
+
+export type DietWeightMode = 'dry' | 'cooked' | 'raw' | 'serving';
+
+export interface DietEntry {
+  id: string;
+  mealType: 'breakfast' | 'lunch' | 'dinner' | 'snack';
+  name: string;
+  weightMode: DietWeightMode;
+  grams: number;
+  kcal: number;
+  protein: number;
+  carbs: number;
+  fat: number;
+  source?: 'local' | 'ai' | 'recipe' | 'manual';
+}
+
+export interface DietDayLog {
+  date: string; // YYYY-MM-DD
+  entries: DietEntry[];
+  totalKcal: number;
+  totalProtein: number;
+  totalCarbs: number;
+  totalFat: number;
+  updatedAt: number;
+}
+
+export interface DietCloudPayload {
+  days: Record<string, DietDayLog>;
+  updatedAt: number;
+}

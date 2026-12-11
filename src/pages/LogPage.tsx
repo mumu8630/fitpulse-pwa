@@ -1,12 +1,13 @@
-import { Flame, Mic, MicOff, Plus, Sparkles, Trash2, X } from 'lucide-react';
+import { Flame, Mic, MicOff, Plus, RefreshCw, Sparkles, Trash2, Utensils, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { CalorieHeroCard } from '../components/CalorieHeroCard';
 import { EditableItemCard } from '../components/EditableItemCard';
 import { SplitCheckinPanel } from '../components/SplitCheckinPanel';
 import { createId, todayDateStr } from '../db/database';
-import type { CustomExercise, UserProfile, WeightLog, WorkoutItem, WorkoutLog, WorkoutPlan } from '../db/types';
+import type { CustomExercise, DietDayLog, UserProfile, WeightLog, WorkoutItem, WorkoutLog, WorkoutPlan } from '../db/types';
 import { parseWorkoutWithAi } from '../engine/aiParser';
 import { calculateItemCalories } from '../engine/calorieCalc';
+import { buildFoodJumpUrl } from '../engine/cloudSync';
 import { defaultDefForMuscleGroup } from '../engine/exercises';
 import { parseWorkoutText } from '../engine/nlParser';
 import { useSpeechInput } from '../hooks/useSpeechInput';
@@ -17,6 +18,8 @@ interface LogPageProps {
   workouts: WorkoutLog[];
   weights: WeightLog[];
   customExercises: CustomExercise[];
+  dietDays?: Record<string, DietDayLog>;
+  onRefreshDiet?: () => Promise<void> | void;
   onSaveWorkout: (log: WorkoutLog) => Promise<void>;
   onDeleteWorkout: (id: string) => Promise<void>;
   onSaveWeight: (weight: WeightLog) => Promise<void>;
@@ -33,6 +36,8 @@ export function LogPage({
   workouts,
   weights,
   customExercises,
+  dietDays = {},
+  onRefreshDiet,
   onSaveWorkout,
   onDeleteWorkout,
   onSaveWeight,
@@ -183,6 +188,51 @@ export function LogPage({
           setStatusNote(`已更新单只哑铃重量为 ${w} kg`);
         }}
       />
+
+      {/* 轻食厨房饮食联动条（含今日真实热量缺口 + 一键隐式跳转 food.zovoel.me） */}
+      {(() => {
+        const dayDiet = dietDays[date];
+        const hasDiet = Boolean(dayDiet && dayDiet.entries && dayDiet.entries.length > 0);
+        const jumpUrl = buildFoodJumpUrl(date);
+        // 计算今日预计总消耗（基础代谢 * 日常系数 + 今日训练消耗）与真实热量缺口
+        const w = profile.weightKg || 70;
+        const h = profile.heightCm || 175;
+        const age = profile.age || 28;
+        const bmr = profile.sex === 'female' ? 10 * w + 6.25 * h - 5 * age - 161 : 10 * w + 6.25 * h - 5 * age + 5;
+        const actFactor = profile.activityLevel === 'moderate' ? 1.45 : profile.activityLevel === 'light' ? 1.35 : 1.25;
+        const estDailyBurn = Math.round(bmr * actFactor + todayTotal);
+        const realDeficit = hasDiet ? Math.round(estDailyBurn - dayDiet.totalKcal) : 0;
+
+        return (
+          <section className="rounded-2xl bg-emerald-50/75 border border-emerald-200/70 px-3.5 py-2.5 flex items-center justify-between gap-2">
+            <a href={jumpUrl} className="min-w-0 flex-1 block">
+              <div className="flex items-center gap-1.5 text-xs font-semibold text-emerald-900 flex-wrap">
+                <Utensils className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                <span>
+                  {hasDiet
+                    ? `今日摄入 ${Math.round(dayDiet.totalKcal)} kcal · ${realDeficit >= 0 ? `真实缺口 ${realDeficit}` : `热量盈余 +${Math.abs(realDeficit)}`} kcal`
+                    : '轻食厨房 · 去记录今日饮食 / 按预算排下周菜谱'}
+                </span>
+              </div>
+              <div className="text-[11px] text-emerald-700/90 mt-0.5 truncate">
+                {hasDiet
+                  ? `蛋白 ${Math.round(dayDiet.totalProtein)}g · 碳水 ${Math.round(dayDiet.totalCarbs)}g · 脂肪 ${Math.round(dayDiet.totalFat)}g · 点击进 food.zovoel.me →`
+                  : '同一 4 位口令无痛同步 · 点击直达 food.zovoel.me →'}
+              </div>
+            </a>
+            {onRefreshDiet && (
+              <button
+                type="button"
+                onClick={() => void onRefreshDiet()}
+                className="shrink-0 p-1.5 rounded-xl bg-white/80 text-emerald-700 hover:bg-white border border-emerald-200/70"
+                title="刷新轻食厨房饮食记录"
+              >
+                <RefreshCw className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </section>
+        );
+      })()}
 
       {/* Mode Switcher */}
       <div className="grid grid-cols-2 gap-1.5 rounded-2xl bg-slate-200/70 p-1">

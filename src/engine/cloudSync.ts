@@ -1,4 +1,5 @@
 import { exportBackupJson, importBackupJson } from '../db/database';
+import type { DietCloudPayload } from '../db/types';
 
 export interface CloudSyncConfig {
   syncKey: string;
@@ -7,22 +8,89 @@ export interface CloudSyncConfig {
 }
 
 const CLOUD_SYNC_CONFIG_KEY = 'fitpulse_cloud_sync_v1';
+const DIET_CACHE_KEY = 'fitpulse_diet_cache_v1';
+const SHARED_COOKIE_NAME = 'zovoel_sync_key';
+export const FOOD_SITE_URL = 'https://food.zovoel.me';
+
+function readSharedCookieKey(): string {
+  try {
+    const m = document.cookie.match(new RegExp(`(?:^|; )${SHARED_COOKIE_NAME}=([^;]+)`));
+    return m ? decodeURIComponent(m[1]).trim() : '';
+  } catch {
+    return '';
+  }
+}
+
+export function writeSharedCookieKey(syncKey: string): void {
+  const trimmed = syncKey.trim();
+  if (trimmed.length < 4) return;
+  try {
+    const host = window.location.hostname;
+    const domainPart = host === 'zovoel.me' || host.endsWith('.zovoel.me') ? '; Domain=.zovoel.me' : '';
+    const securePart = window.location.protocol === 'https:' ? '; Secure' : '';
+    document.cookie = `${SHARED_COOKIE_NAME}=${encodeURIComponent(trimmed)}; Path=/; Max-Age=31536000; SameSite=Lax${domainPart}${securePart}`;
+  } catch {
+    // ignore cookie errors
+  }
+}
+
+export function consumeKeyFromUrlHash(): string {
+  try {
+    const hash = window.location.hash || '';
+    if (!hash || hash.startsWith('#sync')) return '';
+    const params = new URLSearchParams(hash.replace(/^#/, ''));
+    const k = (params.get('k') || '').trim();
+    if (k.length >= 4) {
+      params.delete('k');
+      const rest = params.toString();
+      window.history.replaceState(null, '', window.location.pathname + window.location.search + (rest ? `#${rest}` : ''));
+      return k;
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
+export function buildFoodJumpUrl(dateStr?: string): string {
+  const cfg = loadCloudSyncConfig();
+  const params = new URLSearchParams();
+  if (cfg.syncKey.trim().length >= 4) params.set('k', cfg.syncKey.trim());
+  if (dateStr) params.set('d', dateStr);
+  const qs = params.toString();
+  return qs ? `${FOOD_SITE_URL}/#${qs}` : FOOD_SITE_URL;
+}
 
 export function loadCloudSyncConfig(): CloudSyncConfig {
+  let localKey = '';
+  let autoSync = false;
+  let lastSyncedAt: number | undefined;
   try {
     const raw = localStorage.getItem(CLOUD_SYNC_CONFIG_KEY);
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<CloudSyncConfig>;
-      return {
-        syncKey: typeof parsed.syncKey === 'string' ? parsed.syncKey : '',
-        autoSync: Boolean(parsed.autoSync),
-        lastSyncedAt: typeof parsed.lastSyncedAt === 'number' ? parsed.lastSyncedAt : undefined,
-      };
+      localKey = typeof parsed.syncKey === 'string' ? parsed.syncKey.trim() : '';
+      autoSync = Boolean(parsed.autoSync);
+      lastSyncedAt = typeof parsed.lastSyncedAt === 'number' ? parsed.lastSyncedAt : undefined;
     }
   } catch {
     // ignore storage errors
   }
-  return { syncKey: '', autoSync: false };
+
+  // 隐式继承：URL Hash (#k=) 或 .zovoel.me 主域名共享 Cookie
+  const hashKey = consumeKeyFromUrlHash();
+  const cookieKey = readSharedCookieKey();
+  const resolvedKey = hashKey || localKey || cookieKey;
+
+  if (resolvedKey.length >= 4 && resolvedKey !== localKey) {
+    const next: CloudSyncConfig = { syncKey: resolvedKey, autoSync: true, lastSyncedAt };
+    saveCloudSyncConfig(next);
+    return next;
+  }
+  if (resolvedKey.length >= 4 && !cookieKey) {
+    writeSharedCookieKey(resolvedKey);
+  }
+  return { syncKey: resolvedKey, autoSync, lastSyncedAt };
 }
 
 export function saveCloudSyncConfig(cfg: CloudSyncConfig): void {
@@ -30,6 +98,9 @@ export function saveCloudSyncConfig(cfg: CloudSyncConfig): void {
     localStorage.setItem(CLOUD_SYNC_CONFIG_KEY, JSON.stringify(cfg));
   } catch {
     // ignore storage errors
+  }
+  if (cfg.syncKey && cfg.syncKey.trim().length >= 4) {
+    writeSharedCookieKey(cfg.syncKey);
   }
 }
 
@@ -128,5 +199,52 @@ export async function pullCloudBackup(
     };
   } catch {
     return { ok: false, message: '网络异常，无法连接云端备份' };
+  }
+}
+
+export function loadCachedDietData(): DietCloudPayload {
+  try {
+    const raw = localStorage.getItem(DIET_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as Partial<DietCloudPayload>;
+      if (parsed && typeof parsed.days === 'object' && parsed.days !== null) {
+        return { days: parsed.days, updatedAt: parsed.updatedAt ?? 0 };
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return { days: {}, updatedAt: 0 };
+}
+
+export async function pullDietCloudData(
+  syncKey: string,
+): Promise<{ ok: boolean; data?: DietCloudPayload; message: string }> {
+  const trimmed = syncKey.trim();
+  if (trimmed.length < 4) {
+    return { ok: false, message: '尚未配置同步口令' };
+  }
+  try {
+    const res = await fetch('/api/diet', {
+      method: 'GET',
+      headers: { 'X-Sync-Key': trimmed },
+    });
+    const text = await res.text();
+    if (isLocalDevHtmlResponse(res, text) || !res.ok) {
+      return { ok: false, message: '暂未获取到云端饮食记录' };
+    }
+    const parsed = JSON.parse(text) as Partial<DietCloudPayload>;
+    const payload: DietCloudPayload = {
+      days: parsed && typeof parsed.days === 'object' && parsed.days !== null ? parsed.days : {},
+      updatedAt: typeof parsed?.updatedAt === 'number' ? parsed.updatedAt : Date.now(),
+    };
+    try {
+      localStorage.setItem(DIET_CACHE_KEY, JSON.stringify(payload));
+    } catch {
+      // ignore
+    }
+    return { ok: true, data: payload, message: '已同步轻食厨房饮食记录' };
+  } catch {
+    return { ok: false, message: '网络异常，饮食记录同步失败' };
   }
 }
