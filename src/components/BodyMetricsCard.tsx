@@ -451,65 +451,81 @@ export function BodyMetricsCard({
         </div>
 
         {/* Hero Calories + Date Milestone */}
-        <div className="flex items-center justify-between gap-3">
-          <div>
-            <div className="flex items-baseline gap-1">
-              <span className="text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
-                {displayKcal.toLocaleString()}
-              </span>
-              <span className="text-xs font-medium text-slate-500">kcal/天</span>
+        <div className="space-y-2.5">
+          <div className="flex items-end justify-between gap-2">
+            <div className="min-w-0">
+              <div className="flex items-baseline gap-1 whitespace-nowrap">
+                <span className="text-3xl font-extrabold text-slate-900 tabular-nums tracking-tight">
+                  {displayKcal.toLocaleString()}
+                </span>
+                <span className="text-xs font-medium text-slate-500">kcal/天</span>
+              </div>
+              <p className="text-[11px] text-slate-400 mt-0.5 truncate">
+                {is112113Active && activeCycleTier
+                  ? `112113 碳循环 · 第 ${today112113.dayInCycle}/6 天（${activeCycleTier.label}）`
+                  : `${viewDayType === 'train' ? '训练日中碳补能' : '休息日低碳刷脂'} · 每周${weeklyDaysGoal}练`}
+              </p>
             </div>
-            <p className="text-[11px] text-slate-400 mt-0.5">
-              {is112113Active && activeCycleTier
-                ? `112113 碳循环 · 第 ${today112113.dayInCycle}/6 天（${activeCycleTier.label}）`
-                : `${viewDayType === 'train' ? '训练日中碳补能' : '休息日低碳刷脂'} · 每周${weeklyDaysGoal}练`}
-            </p>
-            <p className="text-[11px] font-medium text-emerald-600/90 mt-0.5 tabular-nums">
+
+            <span className="shrink-0 rounded-full bg-emerald-50 border border-emerald-200/70 px-2.5 py-1 text-[11px] font-semibold text-emerald-700 tabular-nums whitespace-nowrap">
               {rec.dailyDeficitKcal >= 150
-                ? `热量缺口约 ${rec.dailyDeficitKcal} kcal 的饮食安排`
+                ? `缺口约 ${rec.dailyDeficitKcal} kcal`
                 : rec.dailyDeficitKcal <= -120
-                  ? `热量盈余约 ${Math.abs(rec.dailyDeficitKcal)} kcal 的饮食安排`
-                  : '热量收支平衡的饮食安排'}
-            </p>
+                  ? `盈余约 ${Math.abs(rec.dailyDeficitKcal)} kcal`
+                  : '热量收支平衡'}
+            </span>
           </div>
 
           {rec.projection.speedup ? (
             <button
               type="button"
               onClick={() => setShowSpeedupInfo((v) => !v)}
-              className={`rounded-2xl border px-3 py-2 text-right shrink-0 transition-all active:scale-[0.98] ${projStyle}`}
+              className={`w-full rounded-2xl border px-3 py-2 text-left transition-all active:scale-[0.99] ${projStyle}`}
             >
-              <p className="text-xs font-bold tabular-nums leading-tight">
-                {rec.projection.speedup.remainingDays <= 0
-                  ? '预计已达标'
-                  : rec.projection.speedup.elapsedDays > 0
-                    ? `还剩 ${rec.projection.speedup.remainingDays} 天`
-                    : `预计 ${rec.projection.speedup.remainingDays} 天`}
-                <span className="font-semibold text-[11px] opacity-90">
-                  （原{rec.projection.speedup.baseDays}天
-                  {rec.projection.speedup.savedSeconds > 0 && (
-                    <span className="text-[#EF5335] font-extrabold">
-                      -{rec.projection.speedup.savedDurationText}
-                    </span>
-                  )}
-                  {rec.projection.speedup.savedSeconds < 0 && (
-                    <span className="text-amber-600 font-extrabold">
-                      +{rec.projection.speedup.savedDurationText}
-                    </span>
-                  )}
-                  ）
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <p className="text-xs font-bold tabular-nums leading-tight">
+                  {rec.projection.speedup.remainingDays <= 0
+                    ? '预计已达标'
+                    : rec.projection.speedup.elapsedDays > 0
+                      ? `还剩 ${rec.projection.speedup.remainingDays} 天`
+                      : `预计 ${rec.projection.speedup.remainingDays} 天`}
+                  <span className="font-semibold text-[11px] opacity-90">
+                    （原{rec.projection.speedup.baseDays}天
+                    {rec.projection.speedup.savedSeconds > 0 && (
+                      <span className="text-[#EF5335] font-extrabold">
+                        -{rec.projection.speedup.savedDurationText}
+                      </span>
+                    )}
+                    {rec.projection.speedup.savedSeconds < 0 && (
+                      <span className="text-amber-600 font-extrabold">
+                        +{rec.projection.speedup.savedDurationText}
+                      </span>
+                    )}
+                    ）
+                  </span>
+                </p>
+                <span className="inline-flex items-center gap-1 text-[11px] font-bold tabular-nums shrink-0">
+                  {rec.projection.speedup.targetDateLabel}瘦1斤
+                  <Info className="w-3 h-3 opacity-60" />
                 </span>
-                <Info className="w-3 h-3 inline-block ml-0.5 opacity-60 align-[-1px]" />
-              </p>
-              <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">
-                {rec.projection.speedup.targetDateLabel}瘦1斤 · 30天预计 -
-                {rec.projection.speedup.jinIn30Days}斤
-              </p>
+              </div>
+              <div className="mt-1 flex items-center justify-between gap-2 text-[10px] opacity-80 tabular-nums">
+                <span className="truncate">
+                  {rec.projection.speedup.burnKcal > 0
+                    ? `本轮已燃脂 ${rec.projection.speedup.burnKcal} kcal`
+                    : rec.projection.speedup.hasWeightAnchor
+                      ? `自${rec.projection.speedup.anchorLabel}称重起计`
+                      : '按当前饮食方案估算'}
+                </span>
+                <span className="shrink-0">
+                  30天预计 -{rec.projection.speedup.jinIn30Days}斤
+                </span>
+              </div>
             </button>
           ) : (
-            <div className={`rounded-2xl border px-3 py-2 text-right shrink-0 ${projStyle}`}>
+            <div className={`w-full rounded-2xl border px-3 py-2 flex items-center justify-between gap-2 ${projStyle}`}>
               <p className="text-xs font-bold tabular-nums leading-tight">{rec.projection.badge}</p>
-              <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">{rec.projection.detail}</p>
+              <p className="text-[10px] opacity-80 tabular-nums shrink-0">{rec.projection.detail}</p>
             </div>
           )}
         </div>
