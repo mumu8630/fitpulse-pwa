@@ -1,11 +1,13 @@
 import {
   BatteryCharging,
   Calendar,
+  CalendarClock,
   Check,
   Dumbbell,
   Edit3,
   Minus,
   Plus,
+  RotateCcw,
 } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { todayDateStr } from '../db/database';
@@ -21,6 +23,7 @@ import {
   buildCheckinSummary,
   resolvePlanExerciseWeight,
   resolveScheduleForDate,
+  withPostponedDate,
   type CheckinState,
 } from '../engine/planParser';
 import { toCheckinStates } from '../engine/workoutSession';
@@ -42,6 +45,7 @@ interface SplitCheckinPanelProps {
   date: string;
   plan: WorkoutPlan;
   profile: UserProfile;
+  workouts?: WorkoutLog[];
   customExercises: CustomExercise[];
   todaySplitLog?: WorkoutLog;
   editingCheckin?: boolean;
@@ -64,6 +68,7 @@ export function SplitCheckinPanel({
   date,
   plan,
   profile,
+  workouts = [],
   customExercises,
   todaySplitLog,
   editingCheckin: controlledEditing,
@@ -76,8 +81,19 @@ export function SplitCheckinPanel({
     startDate: plan.schedule?.startDate || today,
     trainDays: plan.schedule?.trainDays ?? 3,
     restDays: plan.schedule?.restDays ?? 1,
+    postponedDates: plan.schedule?.postponedDates,
   };
   const resolved = useMemo(() => resolveScheduleForDate(date, plan), [date, plan]);
+  const yesterday = shiftDate(today, -1);
+  const yesterdayResolved = useMemo(() => resolveScheduleForDate(yesterday, plan), [yesterday, plan]);
+  const yesterdayHasWorkout = workouts.some((w) => w.date === yesterday && w.totalKcal > 0);
+  const [missedDismissed, setMissedDismissed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem(`fitpulse_dismissed_missed_${yesterday}`) === '1';
+    } catch {
+      return false;
+    }
+  });
 
   const [selectedDayId, setSelectedDayId] = useState(
     todaySplitLog?.planDayId ?? (resolved.status === 'train' ? resolved.day.id : plan.days[0]?.id ?? ''),
@@ -171,6 +187,32 @@ export function SplitCheckinPanel({
       schedule: { ...schedule, ...patch },
     });
   };
+
+  const handleTogglePostpone = async (targetDate: string, postpone: boolean) => {
+    await onSavePlan({
+      ...plan,
+      schedule: withPostponedDate(schedule, targetDate, postpone),
+      updatedAt: Date.now(),
+    });
+  };
+
+  const handleDismissMissedYesterday = () => {
+    setMissedDismissed(true);
+    try {
+      localStorage.setItem(`fitpulse_dismissed_missed_${yesterday}`, '1');
+    } catch {
+      // ignore storage errors
+    }
+  };
+
+  const showYesterdayMissedBanner =
+    date === today &&
+    !todaySplitLog &&
+    resolved.status !== 'upcoming' &&
+    !(resolved.status === 'rest' && resolved.isPostponed) &&
+    yesterdayResolved.status === 'train' &&
+    !yesterdayHasWorkout &&
+    !missedDismissed;
 
   const handleStartEditCompleted = () => {
     if (!todaySplitLog) return;
@@ -273,6 +315,31 @@ export function SplitCheckinPanel({
   return (
     <div className="space-y-3">
       <CelebrationBurst triggerKey={burstKey} emojis={burstEmojis} />
+
+      {showYesterdayMissedBanner && yesterdayResolved.status === 'train' && (
+        <div className="rounded-2xl bg-amber-50 border border-amber-200/80 px-3.5 py-2.5 flex items-center justify-between gap-2 text-xs">
+          <div className="text-amber-900 min-w-0">
+            <span className="font-semibold">昨天「{yesterdayResolved.day.name}」未打卡</span>
+            <span className="text-amber-700">，要顺延到今天吗？</span>
+          </div>
+          <div className="flex items-center gap-1.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => void handleTogglePostpone(yesterday, true)}
+              className="rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-2.5 py-1 font-semibold active:scale-95 transition-transform"
+            >
+              顺延到今天
+            </button>
+            <button
+              type="button"
+              onClick={handleDismissMissedYesterday}
+              className="rounded-xl bg-white border border-amber-200 text-amber-700 px-2 py-1 font-medium"
+            >
+              不用
+            </button>
+          </div>
+        </div>
+      )}
 
       {/* Top Schedule + Edit Bar */}
       <div className="rounded-3xl bg-white border border-slate-200/80 p-3.5 shadow-xs space-y-3">
@@ -457,7 +524,40 @@ export function SplitCheckinPanel({
             </div>
           </div>
         ) : resolved.status === 'rest' && !forceTrain ? (
-          <div className="rounded-3xl bg-gradient-to-br from-indigo-50 via-purple-50 to-amber-50 border border-indigo-100 p-6 text-center space-y-4">
+          resolved.isPostponed ? (
+            <div className="rounded-3xl bg-gradient-to-br from-amber-50 via-orange-50/70 to-indigo-50 border border-amber-200/70 p-6 text-center space-y-4">
+              <div className="text-3xl select-none">🗓️✨</div>
+              <div>
+                <h3 className="text-lg font-bold text-slate-900">
+                  {date === today ? '今日已请假顺延' : '该日已请假顺延'}
+                </h3>
+                <p className="mt-1 text-xs text-slate-500">
+                  {resolved.postponedDayName
+                    ? `原「${resolved.postponedDayName}」已自动顺延到下一天 · 饮食已同步为休息日`
+                    : '训练计划已整体往后顺延 1 天 · 饮食已同步为休息日'}
+                </p>
+              </div>
+              <div className="flex items-center justify-center gap-2.5 pt-1 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => void handleTogglePostpone(date, false)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-white border border-amber-200 hover:bg-amber-50 px-4 py-1.5 text-xs font-semibold text-amber-700 shadow-xs active:scale-95 transition-all"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  撤销顺延，照常训练
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setShowExtraSheet(true)}
+                  className="inline-flex items-center gap-1 rounded-full bg-emerald-500 text-white px-3.5 py-1.5 text-xs font-semibold shadow-xs"
+                >
+                  <Plus className="w-3 h-3" />
+                  自由加练
+                </button>
+              </div>
+            </div>
+          ) : (
+            <div className="rounded-3xl bg-gradient-to-br from-indigo-50 via-purple-50 to-amber-50 border border-indigo-100 p-6 text-center space-y-4">
             <div className="flex justify-center gap-4 text-3xl select-none">
               <span className="animate-float-bob">🛋️</span>
               <span className="animate-float-bob" style={{ animationDelay: '0.35s' }}>
@@ -511,6 +611,7 @@ export function SplitCheckinPanel({
               </div>
             </div>
           </div>
+          )
         ) : resolved.status === 'upcoming' && !forceTrain ? (
           <div className="rounded-3xl bg-slate-50 border border-slate-200 p-6 text-center space-y-3">
             <p className="text-3xl">🗓️</p>
@@ -586,15 +687,27 @@ export function SplitCheckinPanel({
                     </button>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    disabled={summary.items.length === 0}
-                    onClick={() => void handleConfirmCheckin()}
-                    className="mt-3.5 inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 px-4 py-1.5 text-xs font-semibold text-slate-600 active:scale-95 transition-all tabular-nums"
-                  >
-                    <Check className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2.6} />
-                    {editingCheckin ? `更新打卡 (+${summary.totalKcal} kcal)` : `已锻炼，直接打卡`}
-                  </button>
+                  <div className="mt-3.5 flex items-center justify-center gap-2 flex-wrap">
+                    <button
+                      type="button"
+                      disabled={summary.items.length === 0}
+                      onClick={() => void handleConfirmCheckin()}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 hover:bg-slate-100 disabled:opacity-50 px-4 py-1.5 text-xs font-semibold text-slate-600 active:scale-95 transition-all tabular-nums"
+                    >
+                      <Check className="w-3.5 h-3.5 text-emerald-600" strokeWidth={2.6} />
+                      {editingCheckin ? `更新打卡 (+${summary.totalKcal} kcal)` : `已锻炼，直接打卡`}
+                    </button>
+                    {!editingCheckin && resolved.status === 'train' && (
+                      <button
+                        type="button"
+                        onClick={() => void handleTogglePostpone(date, true)}
+                        className="inline-flex items-center gap-1.5 rounded-full border border-amber-200 bg-amber-50 hover:bg-amber-100 px-3.5 py-1.5 text-xs font-semibold text-amber-700 active:scale-95 transition-all"
+                      >
+                        <CalendarClock className="w-3.5 h-3.5" />
+                        {date === today ? '今日顺延' : '该日顺延'}
+                      </button>
+                    )}
+                  </div>
                 )}
               </div>
             )}

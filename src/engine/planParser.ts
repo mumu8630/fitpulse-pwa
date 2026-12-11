@@ -5,6 +5,7 @@ import type {
   PlanExercise,
   SplitCycleRule,
   SplitDayPlan,
+  SplitSchedule,
   UserProfile,
   WorkoutItem,
   WorkoutPlan,
@@ -336,12 +337,37 @@ export function buildCheckinSummary(
 
 export type ScheduleResolution =
   | { status: 'upcoming'; daysUntil: number; cycleNumber: 0 }
-  | { status: 'rest'; restDayInCycle: number; cycleNumber: number }
+  | {
+      status: 'rest';
+      restDayInCycle: number;
+      cycleNumber: number;
+      isPostponed?: boolean;
+      postponedDayName?: string;
+    }
   | { status: 'train'; dayIndex: number; day: SplitDayPlan; cycleNumber: number };
 
 function parseUtcDayMs(dateStr: string): number {
   const [y, m, d] = dateStr.split('-').map(Number);
   return Date.UTC(y, (m || 1) - 1, d || 1);
+}
+
+export function withPostponedDate(
+  schedule: SplitSchedule,
+  dateStr: string,
+  postpone: boolean,
+): SplitSchedule {
+  const existing = Array.isArray(schedule.postponedDates) ? schedule.postponedDates : [];
+  const nextSet = new Set(existing.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+  if (postpone) {
+    nextSet.add(dateStr);
+  } else {
+    nextSet.delete(dateStr);
+  }
+  const nextList = Array.from(nextSet).sort();
+  return {
+    ...schedule,
+    postponedDates: nextList.length > 0 ? nextList : undefined,
+  };
 }
 
 export function resolveScheduleForDate(dateStr: string, plan: WorkoutPlan): ScheduleResolution {
@@ -369,10 +395,28 @@ export function resolveScheduleForDate(dateStr: string, plan: WorkoutPlan): Sche
     return { status: 'upcoming', daysUntil: -diffDays, cycleNumber: 0 };
   }
 
+  const postponedDates = Array.from(
+    new Set((plan.schedule?.postponedDates ?? []).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d))),
+  ).sort();
+  const skippedBefore = postponedDates.filter((d) => d >= startDate && d < dateStr).length;
+  const effectiveDiffDays = Math.max(0, diffDays - skippedBefore);
+
   const cycleLen = trainDays + restDays;
-  const pos = diffDays % cycleLen;
-  const completedCycles = Math.floor(diffDays / cycleLen);
+  const pos = effectiveDiffDays % cycleLen;
+  const completedCycles = Math.floor(effectiveDiffDays / cycleLen);
   const cycleNumber = completedCycles + 1;
+
+  if (postponedDates.includes(dateStr)) {
+    const postponedDayName =
+      pos < trainDays ? (days[(completedCycles * trainDays + pos) % n] ?? days[0])?.name : undefined;
+    return {
+      status: 'rest',
+      restDayInCycle: 0,
+      cycleNumber,
+      isPostponed: true,
+      postponedDayName,
+    };
+  }
 
   if (pos >= trainDays) {
     return {

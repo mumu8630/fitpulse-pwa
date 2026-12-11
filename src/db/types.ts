@@ -109,6 +109,7 @@ export interface SplitSchedule {
   startDate: string; // YYYY-MM-DD
   trainDays: number; // 1..7
   restDays: number; // 0..4
+  postponedDates?: string[]; // YYYY-MM-DD
   rule?: SplitCycleRule; // legacy compat
 }
 

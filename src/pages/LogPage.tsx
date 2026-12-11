@@ -211,6 +211,7 @@ export function LogPage({
           date={date}
           plan={plan}
           profile={profile}
+          workouts={workouts}
           customExercises={customExercises}
           todaySplitLog={todaySplitLog}
           editingCheckin={editingSplitCheckin}

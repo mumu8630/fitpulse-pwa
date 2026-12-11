@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILE, DEFAULT_SPLIT_PLAN } from '../../db/database';
-import { buildCheckinSummary, parseSplitPlanText, resolvePlanExerciseWeight, resolveScheduleForDate } from '../planParser';
+import { buildCheckinSummary, parseSplitPlanText, resolvePlanExerciseWeight, resolveScheduleForDate, withPostponedDate } from '../planParser';
 
 describe('planParser', () => {
   it('parses multi-day split text with dumbbell and bodyweight exercises', () => {
@@ -161,5 +161,51 @@ Day3 腿+肩：平板推胸 15×8，板凳臂屈伸 15×5`;
         profile,
       ),
     ).toBeUndefined();
+  });
+
+  it('shifts subsequent training and rest days when postponedDates are present', () => {
+    const basePlan = {
+      ...DEFAULT_SPLIT_PLAN,
+      schedule: {
+        startDate: '2026-12-04',
+        trainDays: 3,
+        restDays: 1,
+        postponedDates: ['2026-12-05', '2026-12-01'],
+      },
+    };
+    expect(resolveScheduleForDate('2026-12-04', basePlan)).toMatchObject({ status: 'train', dayIndex: 0 });
+    expect(resolveScheduleForDate('2026-12-05', basePlan)).toMatchObject({
+      status: 'rest',
+      isPostponed: true,
+      postponedDayName: DEFAULT_SPLIT_PLAN.days[1].name,
+    });
+    expect(resolveScheduleForDate('2026-12-06', basePlan)).toMatchObject({ status: 'train', dayIndex: 1 });
+    expect(resolveScheduleForDate('2026-12-07', basePlan)).toMatchObject({ status: 'train', dayIndex: 2 });
+    expect(resolveScheduleForDate('2026-12-08', basePlan)).toMatchObject({ status: 'rest', cycleNumber: 1 });
+    expect(resolveScheduleForDate('2026-12-09', basePlan)).toMatchObject({
+      status: 'train',
+      dayIndex: 0,
+      cycleNumber: 2,
+    });
+
+    const twoDayPlan = {
+      ...DEFAULT_SPLIT_PLAN,
+      schedule: {
+        startDate: '2026-12-04',
+        trainDays: 3,
+        restDays: 1,
+        postponedDates: ['2026-12-05', '2026-12-06'],
+      },
+    };
+    expect(resolveScheduleForDate('2026-12-07', twoDayPlan)).toMatchObject({ status: 'train', dayIndex: 1 });
+    expect(resolveScheduleForDate('2026-12-08', twoDayPlan)).toMatchObject({ status: 'train', dayIndex: 2 });
+    expect(resolveScheduleForDate('2026-12-09', twoDayPlan)).toMatchObject({ status: 'rest' });
+
+    const added = withPostponedDate({ startDate: '2026-12-04', trainDays: 3, restDays: 1 }, '2026-12-05', true);
+    expect(added.postponedDates).toEqual(['2026-12-05']);
+    const addedDup = withPostponedDate(added, '2026-12-05', true);
+    expect(addedDup.postponedDates).toEqual(['2026-12-05']);
+    const removed = withPostponedDate(addedDup, '2026-12-05', false);
+    expect(removed.postponedDates).toBeUndefined();
   });
 });

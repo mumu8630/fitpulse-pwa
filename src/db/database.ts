@@ -112,13 +112,28 @@ export const DEFAULT_SPLIT_PLAN: WorkoutPlan = {
   updatedAt: Date.now(),
 };
 
-function normalizeSchedule(s?: WorkoutPlan['schedule']): { startDate: string; trainDays: number; restDays: number } {
+function normalizePostponedDates(dates?: unknown): string[] | undefined {
+  if (!Array.isArray(dates)) return undefined;
+  const cleaned = Array.from(
+    new Set(dates.filter((d): d is string => typeof d === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(d))),
+  ).sort();
+  return cleaned.length > 0 ? cleaned : undefined;
+}
+
+function normalizeSchedule(s?: WorkoutPlan['schedule']): {
+  startDate: string;
+  trainDays: number;
+  restDays: number;
+  postponedDates?: string[];
+} {
   if (!s) return { startDate: todayDateStr(), trainDays: 3, restDays: 1 };
+  const postponedDates = normalizePostponedDates(s.postponedDates);
   if (typeof s.trainDays === 'number' && typeof s.restDays === 'number') {
     return {
       startDate: s.startDate || todayDateStr(),
       trainDays: Math.max(1, Math.min(7, s.trainDays)),
       restDays: Math.max(0, Math.min(4, s.restDays)),
+      ...(postponedDates ? { postponedDates } : {}),
     };
   }
   const map: Record<string, { trainDays: number; restDays: number }> = {
@@ -131,6 +146,7 @@ function normalizeSchedule(s?: WorkoutPlan['schedule']): { startDate: string; tr
   return {
     startDate: s.startDate || todayDateStr(),
     ...mapped,
+    ...(postponedDates ? { postponedDates } : {}),
   };
 }
 
