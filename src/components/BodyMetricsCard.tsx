@@ -1,4 +1,4 @@
-import { Plus, RotateCw, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { Info, Plus, RotateCw, Sparkles, Trash2, Utensils } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import Body from 'react-muscle-highlighter';
 import { createId, todayDateStr } from '../db/database';
@@ -112,6 +112,7 @@ export function BodyMetricsCard({
   const [viewDayType, setViewDayType] = useState<'train' | 'rest'>(todayDayType);
   const [activeNutrient, setActiveNutrient] = useState<NutrientKey | null>(null);
   const [showCarbCycle, setShowCarbCycle] = useState(false);
+  const [showSpeedupInfo, setShowSpeedupInfo] = useState(false);
   const [showCheatMeal, setShowCheatMeal] = useState(false);
   const [cheatKcalInput, setCheatKcalInput] = useState('600');
   const [cheatLabelInput, setCheatLabelInput] = useState('');
@@ -458,32 +459,47 @@ export function BodyMetricsCard({
             </p>
           </div>
 
-          <div className={`rounded-2xl border px-3 py-2 text-right shrink-0 ${projStyle}`}>
-            {rec.projection.speedup && rec.projection.speedup.savedSeconds > 0 ? (
-              <>
-                <p className="text-xs font-bold tabular-nums leading-tight">
-                  预计 {rec.projection.speedup.actualDaysInt} 天
-                  <span className="font-semibold text-[11px] opacity-90">
-                    （{rec.projection.speedup.baseDays}
-                    <span className="text-[#EF5335] font-extrabold">
-                      -{rec.projection.speedup.savedDurationText}
-                    </span>
-                    ）
+          {rec.projection.speedup && rec.projection.speedup.savedSeconds > 0 ? (
+            <button
+              type="button"
+              onClick={() => setShowSpeedupInfo((v) => !v)}
+              className={`rounded-2xl border px-3 py-2 text-right shrink-0 transition-all active:scale-[0.98] ${projStyle}`}
+            >
+              <p className="text-xs font-bold tabular-nums leading-tight">
+                预计 {rec.projection.speedup.actualDaysInt} 天
+                <span className="font-semibold text-[11px] opacity-90">
+                  （原{rec.projection.speedup.baseDays}天
+                  <span className="text-[#EF5335] font-extrabold">
+                    -{rec.projection.speedup.savedDurationText}
                   </span>
-                </p>
-                <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">
-                  {rec.projection.speedup.targetDateLabel}瘦1斤 · 30天预计 -
-                  {rec.projection.speedup.jinIn30Days}斤
-                </p>
-              </>
-            ) : (
-              <>
-                <p className="text-xs font-bold tabular-nums leading-tight">{rec.projection.badge}</p>
-                <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">{rec.projection.detail}</p>
-              </>
-            )}
-          </div>
+                  ）
+                </span>
+                <Info className="w-3 h-3 inline-block ml-0.5 opacity-60 align-[-1px]" />
+              </p>
+              <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">
+                {rec.projection.speedup.targetDateLabel}瘦1斤 · 30天预计 -
+                {rec.projection.speedup.jinIn30Days}斤
+              </p>
+            </button>
+          ) : (
+            <div className={`rounded-2xl border px-3 py-2 text-right shrink-0 ${projStyle}`}>
+              <p className="text-xs font-bold tabular-nums leading-tight">{rec.projection.badge}</p>
+              <p className="text-[10px] opacity-80 mt-0.5 tabular-nums">{rec.projection.detail}</p>
+            </div>
+          )}
         </div>
+
+        {showSpeedupInfo && rec.projection.speedup && rec.projection.speedup.savedSeconds > 0 && (
+          <div className="rounded-xl bg-emerald-50/75 border border-emerald-100 px-3 py-2 text-[11px] text-slate-600 leading-relaxed tabular-nums">
+            仅靠饮食缺口原本需 <b className="text-slate-800">{rec.projection.speedup.baseDays} 天</b> 瘦 1 斤；
+            {rec.projection.speedup.isRealBurn
+              ? `近${rec.projection.speedup.spanDays}天实测`
+              : '按计划'}
+            日均运动 <b className="text-slate-800">{rec.projection.speedup.usedBurnKcal} kcal</b>，帮你把瘦 1 斤提速了{' '}
+            <b className="text-[#EF5335]">{rec.projection.speedup.savedDurationText}</b>（约提前至{' '}
+            <b className="text-emerald-700">{rec.projection.speedup.targetDateLabel}</b>）。
+          </div>
+        )}
 
         {/* 3-Color Macro Bar + 4 Soft Metric Tiles */}
         <div className="space-y-2.5">

@@ -415,7 +415,7 @@ export function recommendCalorieGoals(input: {
     projection = {
       badge:
         savedSeconds > 0
-          ? `预计 ${daysPerJin} 天（${baseDays}-${savedDurationText}）`
+          ? `预计 ${daysPerJin} 天（原${baseDays}天-${savedDurationText}）`
           : `约 ${daysPerJin} 天（${d1}）瘦 1 斤`,
       detail:
         savedSeconds > 0
