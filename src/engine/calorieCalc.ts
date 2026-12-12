@@ -791,3 +791,144 @@ export function getToday112113Slot(
   const key = CYCLE_112113_SEQ[idx];
   return { dayInCycle: idx + 1, key, label: CYCLE_112113_LABELS[key] };
 }
+
+export type SlowJogCadence = 180 | 190 | 200;
+
+export interface CardioTriadResult {
+  durationMin: number;
+  distanceKm?: number;
+  kcal: number;
+  durationEstimated: boolean;
+  distanceEstimated: boolean;
+  kcalEstimated: boolean;
+  supportsDistance: boolean;
+  note: string;
+}
+
+interface CardioParamSpec {
+  met: number;
+  kmPerHour: number;
+  kcalPerKmPerKg?: number;
+  supportsDistance: boolean;
+}
+
+const CARDIO_TRIAD_SPECS: Record<string, CardioParamSpec> = {
+  slow_walk: { met: 3.3, kmPerHour: 4.2, kcalPerKmPerKg: 0.62, supportsDistance: true },
+  walking: { met: 4.3, kmPerHour: 5.5, kcalPerKmPerKg: 0.72, supportsDistance: true },
+  running: { met: 8.8, kmPerHour: 9.0, kcalPerKmPerKg: 1.036, supportsDistance: true },
+  cycling: { met: 7.5, kmPerHour: 18.0, kcalPerKmPerKg: 0.35, supportsDistance: true },
+  jump_rope: { met: 10.5, kmPerHour: 0, supportsDistance: false },
+  swimming: { met: 8.0, kmPerHour: 2.1, kcalPerKmPerKg: 3.8, supportsDistance: true },
+  stair_climb: { met: 8.5, kmPerHour: 0, supportsDistance: false },
+};
+
+const SLOW_JOG_CADENCE_SPECS: Record<SlowJogCadence, CardioParamSpec> = {
+  180: { met: 5.5, kmPerHour: 6.0, kcalPerKmPerKg: 0.9, supportsDistance: true },
+  190: { met: 6.3, kmPerHour: 6.8, kcalPerKmPerKg: 0.94, supportsDistance: true },
+  200: { met: 7.2, kmPerHour: 7.6, kcalPerKmPerKg: 0.98, supportsDistance: true },
+};
+
+export function resolveCardioTriad(input: {
+  exerciseId: string;
+  weightKg: number;
+  cadence?: SlowJogCadence;
+  manualDurationMin?: number;
+  manualDistanceKm?: number;
+  manualKcal?: number;
+}): CardioTriadResult {
+  const safeWeight = Math.max(35, Math.min(200, input.weightKg || 70));
+  const cadence: SlowJogCadence = input.cadence ?? 180;
+  const spec =
+    input.exerciseId === 'slow_jog'
+      ? SLOW_JOG_CADENCE_SPECS[cadence]
+      : CARDIO_TRIAD_SPECS[input.exerciseId] ?? { met: 6.0, kmPerHour: 6.5, supportsDistance: true };
+
+  const supportsDistance = spec.supportsDistance;
+  const hasDur = typeof input.manualDurationMin === 'number' && Number.isFinite(input.manualDurationMin) && input.manualDurationMin > 0;
+  const hasDist =
+    supportsDistance &&
+    typeof input.manualDistanceKm === 'number' &&
+    Number.isFinite(input.manualDistanceKm) &&
+    input.manualDistanceKm > 0;
+  const hasKcal = typeof input.manualKcal === 'number' && Number.isFinite(input.manualKcal) && input.manualKcal > 0;
+
+  if (!hasDur && !hasDist && !hasKcal) {
+    return {
+      durationMin: 0,
+      distanceKm: supportsDistance ? 0 : undefined,
+      kcal: 0,
+      durationEstimated: true,
+      distanceEstimated: supportsDistance,
+      kcalEstimated: true,
+      supportsDistance,
+      note: '输入时长、公里或卡路里任意一项，其余项自动补全',
+    };
+  }
+
+  const kcalPerMin = (spec.met * 3.5 * safeWeight) / 200;
+  const kcalPerKm = spec.kcalPerKmPerKg ? spec.kcalPerKmPerKg * safeWeight : 0;
+
+  let durationMin = hasDur ? Math.max(1, Math.round(input.manualDurationMin!)) : 0;
+  let distanceKm = hasDist ? Number(input.manualDistanceKm!.toFixed(2)) : undefined;
+  let kcal = hasKcal ? Math.max(1, Math.round(input.manualKcal!)) : 0;
+
+  if (hasDur && hasDist && hasKcal) {
+    // All 3 provided manually
+  } else if (hasDur && hasDist) {
+    kcal = Math.max(
+      1,
+      Math.round(kcalPerKm > 0 ? distanceKm! * kcalPerKm : durationMin * kcalPerMin),
+    );
+  } else if (hasDur && hasKcal) {
+    distanceKm = supportsDistance
+      ? Number(((durationMin / 60) * spec.kmPerHour).toFixed(2))
+      : undefined;
+  } else if (hasDist && hasKcal) {
+    durationMin = Math.max(1, Math.round((distanceKm! / Math.max(0.5, spec.kmPerHour)) * 60));
+  } else if (hasKcal) {
+    durationMin = Math.max(1, Math.round(kcal / Math.max(0.5, kcalPerMin)));
+    distanceKm = supportsDistance
+      ? Number(
+          (kcalPerKm > 0 ? kcal / kcalPerKm : (durationMin / 60) * spec.kmPerHour).toFixed(2),
+        )
+      : undefined;
+  } else if (hasDur) {
+    kcal = Math.max(1, Math.round(durationMin * kcalPerMin));
+    distanceKm = supportsDistance
+      ? Number(((durationMin / 60) * spec.kmPerHour).toFixed(2))
+      : undefined;
+  } else if (hasDist) {
+    durationMin = Math.max(1, Math.round((distanceKm! / Math.max(0.5, spec.kmPerHour)) * 60));
+    kcal = Math.max(
+      1,
+      Math.round(kcalPerKm > 0 ? distanceKm! * kcalPerKm : durationMin * kcalPerMin),
+    );
+  }
+
+  const manualParts: string[] = [];
+  if (hasDur) manualParts.push('时长');
+  if (hasDist) manualParts.push('里程');
+  if (hasKcal) manualParts.push('大卡');
+
+  const estParts: string[] = [];
+  if (!hasDur) estParts.push('时长');
+  if (supportsDistance && !hasDist) estParts.push('里程');
+  if (!hasKcal) estParts.push('大卡');
+
+  const cadenceTag = input.exerciseId === 'slow_jog' ? `${cadence}步频` : '';
+  const note =
+    estParts.length === 0
+      ? `已按手填${manualParts.join('·')}完整记录，趋势图表全部连贯`
+      : `按手填${manualParts.join('·')}，已${cadenceTag ? `按${cadenceTag}` : ''}自动补全${estParts.join('·')}`;
+
+  return {
+    durationMin,
+    distanceKm,
+    kcal,
+    durationEstimated: !hasDur,
+    distanceEstimated: supportsDistance && !hasDist,
+    kcalEstimated: !hasKcal,
+    supportsDistance,
+    note,
+  };
+}

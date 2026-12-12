@@ -1,15 +1,10 @@
-import { Flame, Mic, MicOff, Plus, Sparkles, Trash2, X } from 'lucide-react';
-import { useEffect, useRef, useState } from 'react';
+import { Flame, Trash2 } from 'lucide-react';
+import { useState } from 'react';
 import { CalorieHeroCard } from '../components/CalorieHeroCard';
-import { EditableItemCard } from '../components/EditableItemCard';
+import { CardioBubbleLogger } from '../components/CardioBubbleLogger';
 import { SplitCheckinPanel } from '../components/SplitCheckinPanel';
 import { createId, todayDateStr } from '../db/database';
-import type { CustomExercise, DietDayLog, UserProfile, WeightLog, WorkoutItem, WorkoutLog, WorkoutPlan } from '../db/types';
-import { parseWorkoutWithAi } from '../engine/aiParser';
-import { calculateItemCalories } from '../engine/calorieCalc';
-import { defaultDefForMuscleGroup } from '../engine/exercises';
-import { parseWorkoutText } from '../engine/nlParser';
-import { useSpeechInput } from '../hooks/useSpeechInput';
+import type { CustomExercise, DietDayLog, UserProfile, WeightLog, WorkoutLog, WorkoutPlan } from '../db/types';
 
 interface LogPageProps {
   profile: UserProfile;
@@ -27,8 +22,6 @@ interface LogPageProps {
   onSavePlan: (plan: WorkoutPlan) => Promise<void>;
 }
 
-const QUICK_EXAMPLES: string[] = [];
-
 export function LogPage({
   profile,
   plan,
@@ -38,35 +31,14 @@ export function LogPage({
   onSaveWorkout,
   onDeleteWorkout,
   onSaveWeight,
-  onSaveCustomExercise,
-  onUpdateProfile,
   onSavePlan,
 }: LogPageProps) {
   const today = todayDateStr();
   const [date, setDate] = useState(today);
-  const [mode, setMode] = useState<'split' | 'quick'>('split');
+  const [mode, setMode] = useState<'split' | 'cardio'>('split');
   const [editingSplitCheckin, setEditingSplitCheckin] = useState(false);
-  const [rawText, setRawText] = useState('');
-  const [draftItems, setDraftItems] = useState<WorkoutItem[]>([]);
-  const [parsing, setParsing] = useState(false);
-  const [statusNote, setStatusNote] = useState<string | null>(null);
 
   const todayWeight = weights.find((w) => w.date === today);
-
-  const speech = useSpeechInput((finalChunk) => {
-    setRawText((prev) => (prev.trim() ? `${prev.trim()}，${finalChunk}` : finalChunk));
-  }, profile.sttConfig);
-
-  const [voiceHoldMode, setVoiceHoldMode] = useState<'idle' | 'holding' | 'locked'>('idle');
-  const voicePressStartRef = useRef<number>(0);
-  const voiceStartedOnPressRef = useRef<boolean>(false);
-
-  useEffect(() => {
-    if (!speech.listening && voiceHoldMode !== 'idle') {
-      setVoiceHoldMode('idle');
-      voiceStartedOnPressRef.current = false;
-    }
-  }, [speech.listening, voiceHoldMode]);
 
   const todayLogs = workouts.filter((w) => w.date === date);
   const todaySplitLog = todayLogs.find((w) => Boolean(w.planDayId));
@@ -80,82 +52,6 @@ export function LogPage({
   const yesterdayTotal = workouts
     .filter((w) => w.date === yesterdayDate)
     .reduce((s, w) => s + w.totalKcal, 0);
-
-  const handleParse = async (textOverride?: string) => {
-    const text = (textOverride ?? rawText).trim();
-    if (!text) return;
-    setStatusNote(null);
-
-    if (profile.aiConfig.enabled && profile.aiConfig.apiKey.trim()) {
-      setParsing(true);
-      const res = await parseWorkoutWithAi(text, profile, customExercises);
-      setDraftItems(res.items);
-      setParsing(false);
-      if (res.fallbackReason) setStatusNote(res.fallbackReason);
-      else if (res.usedAi) setStatusNote('已使用 AI 智能解析与估算');
-    } else {
-      const items = parseWorkoutText(text, profile, customExercises);
-      setDraftItems(items);
-      if (items.length === 0) {
-        setStatusNote('未识别到运动数据，请加上公里数、大卡或个数（如“俯卧撑 50个”）');
-      }
-    }
-  };
-
-  const handleAddEmptyItem = () => {
-    const item: WorkoutItem = {
-      id: createId('item'),
-      type: 'strength',
-      exerciseId: 'custom_manual',
-      name: '俯卧撑',
-      muscleGroup: '胸',
-      totalReps: 30,
-      estimatedKcal: 13,
-      estimationNote: '手动添加',
-    };
-    const calc = calculateItemCalories(item, profile);
-    setDraftItems((prev) => [...prev, { ...item, estimatedKcal: calc.kcal, estimationNote: calc.note }]);
-  };
-
-  const handleConfirmSave = async () => {
-    if (draftItems.length === 0) return;
-    const cardioKcal = draftItems.filter((i) => i.type === 'cardio').reduce((s, i) => s + i.estimatedKcal, 0);
-    const strengthKcal = draftItems.filter((i) => i.type === 'strength').reduce((s, i) => s + i.estimatedKcal, 0);
-
-    await onSaveWorkout({
-      id: createId('wk'),
-      date,
-      timestamp: Date.now(),
-      rawText: rawText.trim() || draftItems.map((i) => i.name).join(' + '),
-      items: draftItems,
-      cardioKcal,
-      strengthKcal,
-      totalKcal: cardioKcal + strengthKcal,
-      source: 'manual',
-    });
-    setRawText('');
-    setDraftItems([]);
-    setStatusNote('已保存本次训练记录！');
-  };
-
-  const handleSaveCustom = async (item: WorkoutItem) => {
-    const base = defaultDefForMuscleGroup(item.type, item.muscleGroup);
-    const ex: CustomExercise = {
-      id: `custom_${Date.now()}`,
-      name: item.name,
-      aliases: [item.name],
-      type: item.type,
-      muscleGroup: item.muscleGroup,
-      ...base,
-    };
-    await onSaveCustomExercise(ex);
-    setDraftItems((prev) =>
-      prev.map((d) => (d.id === item.id ? { ...d, unmatched: false, exerciseId: ex.id } : d)),
-    );
-    setStatusNote(`已将“${item.name}”保存到个人动作库`);
-  };
-
-  const draftTotal = draftItems.reduce((s, i) => s + i.estimatedKcal, 0);
 
   return (
     <div className="space-y-4">
@@ -180,10 +76,6 @@ export function LogPage({
           setEditingSplitCheckin((v) => !v);
         }}
         onSaveWeight={onSaveWeight}
-        onUpdateDumbbell={async (w) => {
-          await onUpdateProfile({ dumbbellWeightKg: w }, `单只哑铃重量已更新为 ${w} kg`);
-          setStatusNote(`已更新单只哑铃重量为 ${w} kg`);
-        }}
       />
 
       {/* Mode Switcher */}
@@ -199,12 +91,12 @@ export function LogPage({
         </button>
         <button
           type="button"
-          onClick={() => setMode('quick')}
+          onClick={() => setMode('cardio')}
           className={`rounded-xl py-2 text-xs font-semibold transition-all ${
-            mode === 'quick' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+            mode === 'cardio' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
           }`}
         >
-          实时录音 / 一句话快录
+          🫧 有氧记录
         </button>
       </div>
 
@@ -237,204 +129,26 @@ export function LogPage({
               missedSets: meta.missedSets,
               durationMin: meta.durationMin,
             });
-            setStatusNote(null);
           }}
         />
       ) : (
-        /* Quick Natural Language + Live Voice Input */
-        <section className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3">
-          <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold text-slate-800 flex items-center gap-1.5">
-              <Mic className="w-4 h-4 text-indigo-600" />
-              快录
-            </h2>
-            <span className="text-[11px] px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">
-              {speech.mode === 'cloud' ? '云语音 · ' : ''}
-              {profile.aiConfig.enabled && profile.aiConfig.apiKey ? 'AI' : '本地'}
-            </span>
-          </div>
-
-          <div className="relative">
-            <textarea
-              rows={3}
-              value={rawText}
-              onChange={(e) => setRawText(e.target.value)}
-              placeholder="例如：跑步5公里，俯卧撑50个"
-              className={`w-full rounded-2xl border border-slate-200 bg-slate-50/70 p-3 text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-indigo-400 focus:outline-none resize-none ${
-                rawText.length > 0 ? 'pb-9' : ''
-              }`}
-            />
-            {rawText.length > 0 && (
-              <button
-                type="button"
-                onClick={() => {
-                  setRawText('');
-                  setDraftItems([]);
-                  setStatusNote(null);
-                }}
-                className="absolute right-2.5 bottom-2.5 inline-flex items-center gap-1 rounded-full bg-slate-200/90 hover:bg-slate-300 text-slate-600 px-2.5 py-1 text-[11px] font-medium transition-colors"
-              >
-                <X className="w-3 h-3" />
-                清空
-              </button>
-            )}
-          </div>
-
-          <button
-            type="button"
-            disabled={speech.transcribing}
-            onContextMenu={(e) => e.preventDefault()}
-            onPointerDown={(e) => {
-              e.preventDefault();
-              if (speech.transcribing) return;
-              if (speech.listening) {
-                speech.stop();
-                voiceStartedOnPressRef.current = false;
-                setVoiceHoldMode('idle');
-                return;
-              }
-              voicePressStartRef.current = Date.now();
-              voiceStartedOnPressRef.current = true;
-              setVoiceHoldMode('holding');
-              speech.start();
-            }}
-            onPointerUp={() => {
-              if (!voiceStartedOnPressRef.current) return;
-              voiceStartedOnPressRef.current = false;
-              const elapsed = Date.now() - voicePressStartRef.current;
-              if (elapsed >= 260) {
-                speech.stop();
-                setVoiceHoldMode('idle');
-              } else {
-                setVoiceHoldMode('locked');
-              }
-            }}
-            onPointerCancel={() => {
-              if (!voiceStartedOnPressRef.current) return;
-              voiceStartedOnPressRef.current = false;
-              const elapsed = Date.now() - voicePressStartRef.current;
-              if (elapsed >= 260) {
-                speech.stop();
-                setVoiceHoldMode('idle');
-              }
-            }}
-            style={{
-              WebkitTouchCallout: 'none',
-              WebkitUserSelect: 'none',
-              userSelect: 'none',
-            }}
-            className={`w-full select-none touch-none inline-flex items-center justify-center gap-2 rounded-2xl py-3 text-sm font-semibold transition-all ${
-              speech.transcribing
-                ? 'bg-indigo-600 text-white opacity-90'
-                : speech.listening
-                  ? 'bg-rose-600 text-white shadow-sm animate-pulse'
-                  : 'bg-slate-900 text-white active:scale-[0.98]'
-            }`}
-          >
-            {speech.transcribing ? (
-              <>
-                <Sparkles className="w-4 h-4 animate-spin" />
-                正在转文字...
-              </>
-            ) : speech.listening ? (
-              <>
-                <MicOff className="w-4 h-4" />
-                {voiceHoldMode === 'holding' ? '松开结束录音' : '录音中 · 点此停止'}
-              </>
-            ) : (
-              <>
-                <Mic className="w-4 h-4 text-orange-400" />
-                按住说话（松开结束）
-              </>
-            )}
-          </button>
-
-          {speech.interimText && (
-            <p className="rounded-xl bg-indigo-50 px-3 py-2 text-xs text-indigo-700">
-              {speech.interimText}
-            </p>
-          )}
-          {speech.error && <p className="text-xs text-rose-600">{speech.error}</p>}
-
-        <div className="flex flex-wrap gap-1.5">
-          {QUICK_EXAMPLES.map((ex) => (
-            <button
-              key={ex}
-              type="button"
-              onClick={() => {
-                setRawText(ex);
-                void handleParse(ex);
-              }}
-              className="text-[11px] rounded-full bg-slate-100 hover:bg-slate-200 text-slate-600 px-2.5 py-1 transition-colors"
-            >
-              {ex}
-            </button>
-          ))}
-        </div>
-
-        <div className="flex gap-2">
-          <button
-            type="button"
-            disabled={parsing || !rawText.trim()}
-            onClick={() => void handleParse()}
-            className="flex-1 inline-flex items-center justify-center gap-1.5 rounded-2xl bg-indigo-600 disabled:bg-slate-200 disabled:text-slate-400 text-white font-semibold py-2.5 text-sm shadow-xs active:scale-[0.99] transition-all"
-          >
-            <Sparkles className="w-4 h-4" />
-            {parsing ? 'AI 解析中...' : '智能拆解并算热量'}
-          </button>
-          <button
-            type="button"
-            onClick={handleAddEmptyItem}
-            className="inline-flex items-center justify-center gap-1 rounded-2xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm font-medium text-slate-700 active:bg-slate-50"
-          >
-            <Plus className="w-4 h-4" />
-            手添
-          </button>
-        </div>
-
-        {statusNote && <p className="text-xs text-indigo-600 font-medium px-1">{statusNote}</p>}
-      </section>
-      )}
-
-      {mode === 'split' && statusNote && (
-        <p className="text-xs text-emerald-600 font-medium px-1">{statusNote}</p>
-      )}
-
-      {/* Editable Draft Cards */}
-      {draftItems.length > 0 && (
-        <section className="space-y-2.5">
-          <div className="flex items-center justify-between px-1">
-            <h3 className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-              待确认项目 ({draftItems.length} 项 · 预计 {draftTotal} kcal)
-            </h3>
-            <button
-              type="button"
-              onClick={() => setDraftItems([])}
-              className="text-xs text-slate-400 hover:text-slate-600"
-            >
-              清空草稿
-            </button>
-          </div>
-
-          {draftItems.map((item) => (
-            <EditableItemCard
-              key={item.id}
-              item={item}
-              profile={profile}
-              onChange={(next) => setDraftItems((prev) => prev.map((d) => (d.id === item.id ? next : d)))}
-              onDelete={() => setDraftItems((prev) => prev.filter((d) => d.id !== item.id))}
-              onSaveCustom={handleSaveCustom}
-            />
-          ))}
-
-          <button
-            type="button"
-            onClick={() => void handleConfirmSave()}
-            className="w-full rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-3 text-sm shadow-sm active:scale-[0.99] transition-all"
-          >
-            确认保存本次训练 (+{draftTotal} kcal)
-          </button>
-        </section>
+        <CardioBubbleLogger
+          profile={profile}
+          onSaveCardio={async (item, summaryText, durationMin) => {
+            await onSaveWorkout({
+              id: createId('wk'),
+              date,
+              timestamp: Date.now(),
+              rawText: summaryText,
+              items: [item],
+              cardioKcal: item.estimatedKcal,
+              strengthKcal: 0,
+              totalKcal: item.estimatedKcal,
+              durationMin,
+              source: 'manual',
+            });
+          }}
+        />
       )}
 
       {/* Today's Timeline */}
@@ -487,8 +201,13 @@ export function LogPage({
                   >
                     <span>{item.name}</span>
                     <span className="opacity-75 tabular-nums">
-                      {item.distanceKm
-                        ? `${item.distanceKm}km`
+                      {item.type === 'cardio'
+                        ? [
+                            item.distanceKm ? `${item.distanceKm}km` : null,
+                            item.durationMin ? `${item.durationMin}分` : null,
+                          ]
+                            .filter(Boolean)
+                            .join(' · ') || `${item.estimatedKcal}kcal`
                         : item.sets && item.reps
                           ? `${item.weightKg ? `${item.weightKg}kg ` : ''}${item.sets}×${item.reps}`
                           : item.totalReps

@@ -18,6 +18,30 @@ export interface ExerciseDef {
 export const BUILTIN_EXERCISES: ExerciseDef[] = [
   // ===== 有氧 Cardio =====
   {
+    id: 'slow_walk',
+    name: '慢走',
+    aliases: ['慢走', '饭后散步', '遛弯', 'slow walk'],
+    type: 'cardio',
+    muscleGroup: '有氧',
+    baseMet: 3.3,
+    secPerRep: 0,
+    kcalPerRepPerKgBW: 0,
+    loadFactor: 0,
+    cardioKcalPerKmPerKg: 0.62,
+  },
+  {
+    id: 'slow_jog',
+    name: '超慢跑',
+    aliases: ['超慢跑', '原地超慢跑', '节拍超慢跑', 'slow jog'],
+    type: 'cardio',
+    muscleGroup: '有氧',
+    baseMet: 6.0,
+    secPerRep: 0,
+    kcalPerRepPerKgBW: 0,
+    loadFactor: 0,
+    cardioKcalPerKmPerKg: 0.92,
+  },
+  {
     id: 'running',
     name: '跑步',
     aliases: ['跑步', '慢跑', '夜跑', '晨跑', '有氧跑', '跑步机', '跑了', '跑', 'run', 'running', 'jogging'],

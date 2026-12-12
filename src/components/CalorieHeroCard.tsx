@@ -1,4 +1,4 @@
-import { Calendar, Check, Dumbbell, RotateCcw, Scale } from 'lucide-react';
+import { Calendar, Check, RotateCcw, Scale } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import type { UserProfile, WeightLog, WorkoutLog } from '../db/types';
 import { CelebrationBurst } from './CelebrationBurst';
@@ -19,7 +19,6 @@ interface CalorieHeroCardProps {
   onDateChange: (nextDate: string) => void;
   onToggleEditSplit: () => void;
   onSaveWeight: (weight: WeightLog) => Promise<void>;
-  onUpdateDumbbell: (weightKg: number) => Promise<void>;
 }
 
 interface RankTier {
@@ -227,13 +226,10 @@ export function CalorieHeroCard({
   onDateChange,
   onToggleEditSplit,
   onSaveWeight,
-  onUpdateDumbbell,
 }: CalorieHeroCardProps) {
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showWeightBox, setShowWeightBox] = useState(false);
-  const [showDumbbellBox, setShowDumbbellBox] = useState(false);
   const [weightInput, setWeightInput] = useState(String(todayWeight?.weightKg ?? profile.weightKg));
-  const [dumbbellInput, setDumbbellInput] = useState(String(profile.dumbbellWeightKg));
 
   const targetKcal = todayTotal;
   const tier = getRankTier(targetKcal);
@@ -463,42 +459,27 @@ export function CalorieHeroCard({
             {getFoodBurnText(targetKcal)}
           </div>
 
-          <div className="flex items-center justify-between gap-1.5 text-[11px]">
-            <span className="text-white/85 tabular-nums truncate">
+          <div className="flex items-center justify-between gap-2 text-[11px]">
+            <span className="text-white/85 tabular-nums min-w-0">
               {reachedGoal ? (
-                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/25 border border-emerald-300/40 px-2 py-0.5 font-bold text-emerald-100">
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-400/25 border border-emerald-300/40 px-2 py-0.5 font-bold text-emerald-100 whitespace-nowrap">
                   🏆 已达标 ({targetKcal}/{safeGoal})
                 </span>
               ) : (
                 `目标 ${targetKcal}/${safeGoal} kcal`
               )}
             </span>
-            <div className="flex items-center gap-1 shrink-0">
-              <button
-                type="button"
-                onClick={() => {
-                  setDumbbellInput(String(profile.dumbbellWeightKg));
-                  setShowDumbbellBox((v) => !v);
-                  setShowWeightBox(false);
-                }}
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2 py-0.5 font-medium tabular-nums"
-              >
-                <Dumbbell className="w-3 h-3 text-indigo-200" />
-                {profile.dumbbellWeightKg}kg
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setWeightInput(String(todayWeight?.weightKg ?? profile.weightKg));
-                  setShowWeightBox((v) => !v);
-                  setShowDumbbellBox(false);
-                }}
-                className="inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2 py-0.5 font-medium tabular-nums"
-              >
-                <Scale className="w-3 h-3 text-emerald-300" />
-                {todayWeight ? `${todayWeight.weightKg}kg` : '体重'}
-              </button>
-            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setWeightInput(String(todayWeight?.weightKg ?? profile.weightKg));
+                setShowWeightBox((v) => !v);
+              }}
+              className="shrink-0 inline-flex items-center gap-1 rounded-full bg-white/15 hover:bg-white/25 px-2.5 py-0.5 font-medium tabular-nums"
+            >
+              <Scale className="w-3 h-3 text-emerald-300" />
+              {todayWeight ? `${todayWeight.weightKg}kg` : '体重'}
+            </button>
           </div>
 
           <div className="flex items-center gap-3 text-[11px] text-white/80 tabular-nums">
@@ -576,33 +557,6 @@ export function CalorieHeroCard({
             className="rounded-xl bg-emerald-400 text-slate-950 font-semibold px-4 py-2 text-sm"
           >
             保存体重
-          </button>
-        </div>
-      )}
-
-      {/* Inline Dumbbell Drawer */}
-      {showDumbbellBox && (
-        <div className="relative mt-3 pt-3 border-t border-white/15 flex items-center gap-2">
-          <input
-            type="number"
-            step="0.5"
-            inputMode="decimal"
-            value={dumbbellInput}
-            onChange={(e) => setDumbbellInput(e.target.value)}
-            placeholder="单只哑铃 kg"
-            className="flex-1 rounded-xl bg-white/15 border border-white/20 px-3 py-2 text-sm text-white placeholder:text-white/50 focus:outline-none"
-          />
-          <button
-            type="button"
-            onClick={async () => {
-              const val = Number(dumbbellInput);
-              if (!Number.isFinite(val) || val <= 0 || val > 100) return;
-              await onUpdateDumbbell(Number(val.toFixed(1)));
-              setShowDumbbellBox(false);
-            }}
-            className="rounded-xl bg-indigo-400 text-slate-950 font-semibold px-4 py-2 text-sm"
-          >
-            更新单只重量
           </button>
         </div>
       )}

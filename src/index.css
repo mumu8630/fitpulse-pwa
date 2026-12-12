@@ -383,3 +383,74 @@
 .animate-doll-super {
   animation: doll-super 0.85s ease-in-out infinite;
 }
+
+@keyframes bubble-expand-in {
+  0% {
+    opacity: 0;
+    transform: scale(0.86) translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+@keyframes micro-bubble-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(18px) scale(0.55);
+  }
+  25% {
+    opacity: 0.75;
+  }
+  100% {
+    opacity: 0;
+    transform: translateY(-78px) scale(1.15);
+  }
+}
+
+@keyframes orb-pop-bounce {
+  0% {
+    transform: scale(1);
+  }
+  40% {
+    transform: scale(1.09);
+  }
+  75% {
+    transform: scale(0.97);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+
+@keyframes orb-burst-out {
+  0% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.22);
+  }
+  100% {
+    opacity: 0;
+    transform: scale(0.75);
+  }
+}
+
+.animate-bubble-expand {
+  animation: bubble-expand-in 0.36s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+.animate-micro-bubble {
+  animation: micro-bubble-rise 2.4s ease-out infinite;
+}
+
+.animate-orb-bounce {
+  animation: orb-pop-bounce 0.32s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.animate-orb-burst {
+  animation: orb-burst-out 0.38s cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}

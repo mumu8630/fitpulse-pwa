@@ -124,15 +124,18 @@ export function HistoryPage({ workouts, weights, onDeleteWorkout, onDeleteWeight
                         />
                         <span className="font-medium">{item.name}</span>
                         <span className="text-slate-400 tabular-nums">
-                          {item.distanceKm
-                            ? `${item.distanceKm}km`
+                          {item.type === 'cardio'
+                            ? [
+                                item.distanceKm ? `${item.distanceKm}km` : null,
+                                item.durationMin ? `${item.durationMin}分钟` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
                             : item.sets && item.reps
                               ? `${item.weightKg ? `${item.weightKg}kg ` : ''}${item.sets}组×${item.reps}`
                               : item.totalReps
                                 ? `${item.weightKg ? `${item.weightKg}kg ` : ''}${item.totalReps}个`
-                                : item.durationMin
-                                  ? `${item.durationMin}分钟`
-                                  : ''}
+                                : ''}
                         </span>
                       </span>
                       <span className="text-slate-500 tabular-nums">{item.estimatedKcal} kcal</span>

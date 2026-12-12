@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_PROFILE } from '../../db/database';
-import { calculateItemCalories, evaluateCarbCycleAdvice, formatBurnSpeedup, getToday112113Slot, recommendCalorieGoals } from '../calorieCalc';
+import {
+  calculateItemCalories,
+  evaluateCarbCycleAdvice,
+  formatBurnSpeedup,
+  getToday112113Slot,
+  recommendCalorieGoals,
+  resolveCardioTriad,
+} from '../calorieCalc';
 import { BUILTIN_EXERCISES } from '../exercises';
 
 describe('calorieCalc', () => {
@@ -293,5 +300,60 @@ describe('calorieCalc', () => {
     });
     expect(netDelay.projection.speedup!.savedSeconds).toBeLessThan(0);
     expect(netDelay.projection.badge).toContain('+');
+  });
+
+  it('auto-completes cardio triad (duration, distance, kcal) for slow_jog cadences and manual overrides', () => {
+    const fromKcalOnly = resolveCardioTriad({
+      exerciseId: 'slow_jog',
+      weightKg: 78,
+      cadence: 190,
+      manualKcal: 269,
+    });
+    expect(fromKcalOnly.kcal).toBe(269);
+    expect(fromKcalOnly.kcalEstimated).toBe(false);
+    expect(fromKcalOnly.durationEstimated).toBe(true);
+    expect(fromKcalOnly.distanceEstimated).toBe(true);
+    expect(fromKcalOnly.durationMin).toBeGreaterThan(20);
+    expect(fromKcalOnly.distanceKm).toBeGreaterThan(2);
+
+    const c180 = resolveCardioTriad({
+      exerciseId: 'slow_jog',
+      weightKg: 78,
+      cadence: 180,
+      manualDurationMin: 30,
+    });
+    const c200 = resolveCardioTriad({
+      exerciseId: 'slow_jog',
+      weightKg: 78,
+      cadence: 200,
+      manualDurationMin: 30,
+    });
+    expect(c200.kcal).toBeGreaterThan(c180.kcal);
+    expect(c200.distanceKm!).toBeGreaterThan(c180.distanceKm!);
+
+    const allManual = resolveCardioTriad({
+      exerciseId: 'slow_jog',
+      weightKg: 78,
+      cadence: 190,
+      manualDurationMin: 35,
+      manualDistanceKm: 4.1,
+      manualKcal: 280,
+    });
+    expect(allManual).toMatchObject({
+      durationMin: 35,
+      distanceKm: 4.1,
+      kcal: 280,
+      durationEstimated: false,
+      distanceEstimated: false,
+      kcalEstimated: false,
+    });
+
+    const ropeFromKcal = resolveCardioTriad({
+      exerciseId: 'jump_rope',
+      weightKg: 78,
+      manualKcal: 200,
+    });
+    expect(ropeFromKcal.distanceKm).toBeUndefined();
+    expect(ropeFromKcal.durationMin).toBeGreaterThan(10);
   });
 });
