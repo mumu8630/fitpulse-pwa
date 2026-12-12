@@ -355,5 +355,31 @@ describe('calorieCalc', () => {
     });
     expect(ropeFromKcal.distanceKm).toBeUndefined();
     expect(ropeFromKcal.durationMin).toBeGreaterThan(10);
+
+    const customOnlyKcal = resolveCardioTriad({
+      exerciseId: 'custom_cardio',
+      weightKg: 78,
+      manualKcal: 180,
+    });
+    expect(customOnlyKcal).toMatchObject({
+      kcal: 180,
+      durationMin: 0,
+      distanceKm: undefined,
+      supportsDistance: false,
+      kcalEstimated: false,
+    });
+
+    const customWithDur = resolveCardioTriad({
+      exerciseId: 'custom_cardio',
+      weightKg: 78,
+      manualKcal: 220,
+      manualDurationMin: 35,
+    });
+    expect(customWithDur).toMatchObject({
+      kcal: 220,
+      durationMin: 35,
+      distanceKm: undefined,
+      supportsDistance: false,
+    });
   });
 });

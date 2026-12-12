@@ -50,6 +50,18 @@
   }
 }
 
+@keyframes float-bob-slow {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) rotate(2deg);
+  }
+  33% {
+    transform: translate3d(3px, -8px, 0) rotate(-3deg);
+  }
+  66% {
+    transform: translate3d(-3px, -4px, 0) rotate(3deg);
+  }
+}
+
 @keyframes ring-pulse {
   0% {
     transform: scale(0.95);
@@ -71,6 +83,10 @@
 
 .animate-float-bob {
   animation: float-bob 2.6s ease-in-out infinite;
+}
+
+.animate-float-bob-slow {
+  animation: float-bob-slow 3.9s ease-in-out infinite;
 }
 
 .animate-ring-pulse {

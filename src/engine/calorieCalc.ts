@@ -852,6 +852,48 @@ export function resolveCardioTriad(input: {
     input.manualDistanceKm > 0;
   const hasKcal = typeof input.manualKcal === 'number' && Number.isFinite(input.manualKcal) && input.manualKcal > 0;
 
+  if (input.exerciseId === 'custom_cardio') {
+    if (!hasKcal && !hasDur) {
+      return {
+        durationMin: 0,
+        distanceKm: undefined,
+        kcal: 0,
+        durationEstimated: false,
+        distanceEstimated: false,
+        kcalEstimated: true,
+        supportsDistance: false,
+        note: '输入额外消耗大卡（时长选填，不填不计入运动时长）',
+      };
+    }
+    if (hasKcal) {
+      const durationMin = hasDur ? Math.max(1, Math.round(input.manualDurationMin!)) : 0;
+      return {
+        durationMin,
+        distanceKm: undefined,
+        kcal: Math.max(1, Math.round(input.manualKcal!)),
+        durationEstimated: false,
+        distanceEstimated: false,
+        kcalEstimated: false,
+        supportsDistance: false,
+        note: hasDur
+          ? '已按手填大卡与时长记录额外消耗'
+          : '已按手填大卡记录额外消耗（未填时长不影响时长趋势）',
+      };
+    }
+    const durationMin = Math.max(1, Math.round(input.manualDurationMin!));
+    const kcal = Math.max(1, Math.round(durationMin * ((5.0 * 3.5 * safeWeight) / 200)));
+    return {
+      durationMin,
+      distanceKm: undefined,
+      kcal,
+      durationEstimated: false,
+      distanceEstimated: false,
+      kcalEstimated: true,
+      supportsDistance: false,
+      note: '已按时长估算额外消耗，建议直接填入大卡',
+    };
+  }
+
   if (!hasDur && !hasDist && !hasKcal) {
     return {
       durationMin: 0,
