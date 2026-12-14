@@ -148,26 +148,18 @@ interface StockDeltaBadgeProps {
   delta: number | null;
   unit: string;
   decimals?: number;
-  lowerIsBetter?: boolean;
   extraNote?: string;
-  dark?: boolean;
 }
 
 function StockDeltaBadge({
   delta,
   unit,
   decimals = 0,
-  lowerIsBetter = false,
   extraNote,
-  dark = false,
 }: StockDeltaBadgeProps) {
   if (delta === null) {
     return (
-      <span
-        className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
-          dark ? 'bg-white/10 text-slate-300' : 'bg-slate-100 text-slate-400'
-        }`}
-      >
+      <span className="text-[11px] font-medium text-slate-400 tabular-nums">
         首次
       </span>
     );
@@ -175,37 +167,25 @@ function StockDeltaBadge({
   const rounded = Number(delta.toFixed(decimals));
   if (rounded === 0) {
     return (
-      <span
-        className={`inline-flex items-center rounded-md px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${
-          dark ? 'bg-white/10 text-slate-300' : 'bg-slate-100 text-slate-500'
-        }`}
-      >
+      <span className="text-[11px] font-medium text-slate-400 tabular-nums">
         持平
       </span>
     );
   }
   const isUp = rounded > 0;
-  const isGood = lowerIsBetter ? !isUp : isUp;
   const sign = isUp ? '+' : '-';
-  const arrow = isUp ? '▲' : '▼';
   const absText = Math.abs(rounded).toFixed(decimals);
-  const cls = dark
-    ? isGood
-      ? 'bg-emerald-500/20 text-emerald-300'
-      : 'bg-rose-500/20 text-rose-300'
-    : isGood
-      ? 'bg-emerald-50 text-emerald-700'
-      : 'bg-rose-50 text-rose-600';
+  // Apple Health / Sport Watch aesthetic: warm amber for +, crisp sky-cyan for -
+  const colorCls = isUp ? 'text-amber-300' : 'text-sky-300';
 
   return (
-    <span className={`inline-flex items-center gap-0.5 rounded-md px-1.5 py-0.5 text-[10px] font-bold tabular-nums ${cls}`}>
-      <span>{arrow}</span>
+    <span className={`inline-flex items-baseline gap-0.5 text-[11px] font-semibold tabular-nums ${colorCls}`}>
       <span>
         {sign}
         {absText}
         {unit}
       </span>
-      {extraNote && <span className="opacity-80 font-medium">{extraNote}</span>}
+      {extraNote && <span className="text-[10px] opacity-75 font-normal">{extraNote}</span>}
     </span>
   );
 }
@@ -425,7 +405,8 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                     {pinnedCalorie.dateKey} · <b>{pinnedCalorie.totalKcal}</b> kcal（有氧{' '}
                     {pinnedCalorie.cardioKcal} / 力量 {pinnedCalorie.strengthKcal}）
                   </span>
-                  <StockDeltaBadge delta={pinnedCalorie.deltaKcal} unit=" kcal" dark />
+                  <span className="text-slate-500">·</span>
+                  <StockDeltaBadge delta={pinnedCalorie.deltaKcal} unit=" kcal" />
                 </span>
                 <button type="button" onClick={() => setPinnedCalorie(null)} className="text-slate-400 hover:text-white shrink-0">
                   <X className="w-3.5 h-3.5" />
@@ -453,16 +434,16 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                       const pt = payload[0]?.payload as EnrichedCaloriePoint | undefined;
                       if (!pt) return null;
                       return (
-                        <div className="rounded-2xl bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-lg px-3 py-2 text-xs space-y-1 tabular-nums">
+                        <div className="rounded-2xl bg-slate-900/92 backdrop-blur-md border border-white/10 shadow-xl px-3.5 py-2.5 text-white space-y-1 tabular-nums min-w-[148px]">
                           <div className="flex items-center justify-between gap-3">
-                            <span className="font-bold text-slate-800">{pt.dateKey}</span>
+                            <span className="text-[10px] font-medium text-slate-400">{pt.dateKey}</span>
                             <StockDeltaBadge delta={pt.deltaKcal} unit=" kcal" />
                           </div>
-                          <div className="text-slate-700 font-semibold">
-                            总消耗 <span className="text-orange-600">{pt.totalKcal} kcal</span>
+                          <div className="text-sm font-bold tracking-tight">
+                            {pt.totalKcal} <span className="text-[11px] font-normal text-slate-300">kcal</span>
                           </div>
-                          <div className="text-[11px] text-slate-500">
-                            有氧 {pt.cardioKcal} · 力量 {pt.strengthKcal} kcal
+                          <div className="text-[10px] text-slate-400">
+                            有氧 {pt.cardioKcal} · 力量 {pt.strengthKcal}
                           </div>
                         </div>
                       );
@@ -543,18 +524,16 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                   <span>{pinnedWeight.date}</span>
                   {typeof pinnedWeight.weightKg === 'number' && (
                     <>
-                      <span>· 体重 <b>{pinnedWeight.weightKg}</b> kg</span>
+                      <span>· <b>{pinnedWeight.weightKg}</b> kg</span>
                       <StockDeltaBadge
                         delta={pinnedWeight.deltaWeightKg}
                         unit="kg"
                         decimals={1}
-                        lowerIsBetter={profile.fitnessGoal !== 'bulk'}
                         extraNote={
                           pinnedWeight.deltaWeightKg !== null && pinnedWeight.deltaWeightKg !== 0
                             ? `(${pinnedWeight.deltaWeightKg > 0 ? '+' : '-'}${Math.abs(pinnedWeight.deltaWeightKg * 2).toFixed(1)}斤)`
                             : undefined
                         }
-                        dark
                       />
                     </>
                   )}
@@ -562,7 +541,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                     <>
                       <span>· 消耗 {pinnedWeight.totalKcal} kcal</span>
                       {typeof pinnedWeight.weightKg !== 'number' && (
-                        <StockDeltaBadge delta={pinnedWeight.deltaKcal} unit=" kcal" dark />
+                        <StockDeltaBadge delta={pinnedWeight.deltaKcal} unit=" kcal" />
                       )}
                     </>
                   )}
@@ -600,15 +579,15 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                       />
                     )}
                     <Tooltip
-                      cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3', strokeWidth: 1.5 }}
+                      cursor={{ stroke: '#cbd5e1', strokeDasharray: '2 3', strokeWidth: 1.25 }}
                       content={({ active, payload }) => {
                         if (!active || !payload?.length) return null;
                         const pt = payload[0]?.payload as EnrichedWeightPoint | undefined;
                         if (!pt) return null;
                         return (
-                          <div className="rounded-2xl bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-lg px-3 py-2 text-xs space-y-1.5 tabular-nums min-w-[155px]">
-                            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-1">
-                              <span className="font-bold text-slate-800">{pt.date}</span>
+                          <div className="rounded-2xl bg-slate-900/92 backdrop-blur-md border border-white/10 shadow-xl px-3.5 py-2.5 text-white space-y-1.5 tabular-nums min-w-[160px]">
+                            <div className="flex items-center justify-between gap-2 border-b border-white/10 pb-1">
+                              <span className="text-[10px] font-medium text-slate-400">{pt.date}</span>
                               {pt.prevWeightDate && typeof pt.weightKg === 'number' && (
                                 <span className="text-[10px] text-slate-400">
                                   较 {pt.prevWeightDate.slice(5)}
@@ -616,13 +595,14 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                               )}
                             </div>
                             {weightChartMode !== 'kcal' && typeof pt.weightKg === 'number' && (
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-emerald-600">{pt.weightKg} kg</span>
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-sm font-bold tracking-tight">
+                                  {pt.weightKg} <span className="text-[11px] font-normal text-slate-300">kg</span>
+                                </span>
                                 <StockDeltaBadge
                                   delta={pt.deltaWeightKg}
                                   unit="kg"
                                   decimals={1}
-                                  lowerIsBetter={profile.fitnessGoal !== 'bulk'}
                                   extraNote={
                                     pt.deltaWeightKg !== null && pt.deltaWeightKg !== 0
                                       ? `(${pt.deltaWeightKg > 0 ? '+' : '-'}${Math.abs(pt.deltaWeightKg * 2).toFixed(1)}斤)`
@@ -632,8 +612,8 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                               </div>
                             )}
                             {weightChartMode !== 'weight' && (
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="text-slate-600 font-semibold">
+                              <div className="flex items-baseline justify-between gap-3">
+                                <span className="text-xs font-medium text-slate-300">
                                   消耗 {pt.totalKcal} kcal
                                 </span>
                                 <StockDeltaBadge delta={pt.deltaKcal} unit=" kcal" />
@@ -788,7 +768,8 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                         {pinnedDuration.strengthMin > 0 && pinnedDuration.cardioMin === 0 && '）'}
                         {pinnedDuration.strengthMin === 0 && pinnedDuration.cardioMin > 0 && `（有氧 ${pinnedDuration.cardioMin}分）`}
                       </span>
-                      <StockDeltaBadge delta={pinnedDuration.deltaMin} unit="分" dark />
+                      <span className="text-slate-500">·</span>
+                      <StockDeltaBadge delta={pinnedDuration.deltaMin} unit="分" />
                     </span>
                     <button
                       type="button"
@@ -814,22 +795,22 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                       <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
                       <YAxis tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
                       <Tooltip
-                        cursor={{ stroke: '#94a3b8', strokeDasharray: '3 3', strokeWidth: 1.5 }}
+                        cursor={{ stroke: '#cbd5e1', strokeDasharray: '2 3', strokeWidth: 1.25 }}
                         content={({ active, payload }) => {
                           if (!active || !payload?.length) return null;
                           const pt = payload[0]?.payload as EnrichedDurationPoint | undefined;
                           if (!pt) return null;
                           return (
-                            <div className="rounded-2xl bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-lg px-3 py-2 text-xs space-y-1 tabular-nums min-w-[140px]">
-                              <div className="flex items-center justify-between gap-2">
-                                <span className="font-bold text-slate-800">{pt.date}</span>
+                            <div className="rounded-2xl bg-slate-900/92 backdrop-blur-md border border-white/10 shadow-xl px-3.5 py-2.5 text-white space-y-1 tabular-nums min-w-[144px]">
+                              <div className="flex items-center justify-between gap-3">
+                                <span className="text-[10px] font-medium text-slate-400">{pt.date}</span>
                                 <StockDeltaBadge delta={pt.deltaMin} unit="分" />
                               </div>
-                              <div className="font-bold text-indigo-600">
-                                总时长 {pt.totalMin} 分钟
+                              <div className="text-sm font-bold tracking-tight">
+                                {pt.totalMin} <span className="text-[11px] font-normal text-slate-300">分钟</span>
                               </div>
                               {(pt.strengthMin > 0 || pt.cardioMin > 0) && (
-                                <div className="text-[11px] text-slate-500">
+                                <div className="text-[10px] text-slate-400">
                                   力量 {pt.strengthMin}分 · 有氧 {pt.cardioMin}分
                                 </div>
                               )}
@@ -881,7 +862,8 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                   <span>
                     {pinnedCardio.label} · 跑量 <b>{pinnedCardio.distanceKm}</b> km（{pinnedCardio.sessions} 次）
                   </span>
-                  <StockDeltaBadge delta={pinnedCardio.deltaKm} unit="km" decimals={1} dark />
+                  <span className="text-slate-500">·</span>
+                  <StockDeltaBadge delta={pinnedCardio.deltaKm} unit="km" decimals={1} />
                 </span>
                 <button type="button" onClick={() => setPinnedCardio(null)} className="text-slate-400 hover:text-white shrink-0">
                   <X className="w-3.5 h-3.5" />
@@ -910,13 +892,13 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                         const pt = payload[0]?.payload as EnrichedCardioPoint | undefined;
                         if (!pt) return null;
                         return (
-                          <div className="rounded-2xl bg-white/95 backdrop-blur-xs border border-slate-200/90 shadow-lg px-3 py-2 text-xs space-y-1 tabular-nums">
-                            <div className="flex items-center justify-between gap-2">
-                              <span className="font-bold text-slate-800">{pt.label}</span>
+                          <div className="rounded-2xl bg-slate-900/92 backdrop-blur-md border border-white/10 shadow-xl px-3.5 py-2.5 text-white space-y-1 tabular-nums min-w-[144px]">
+                            <div className="flex items-center justify-between gap-3">
+                              <span className="text-[10px] font-medium text-slate-400">{pt.label}</span>
                               <StockDeltaBadge delta={pt.deltaKm} unit="km" decimals={1} />
                             </div>
-                            <div className="font-bold text-orange-600">
-                              跑量 {pt.distanceKm} km · {pt.sessions} 次
+                            <div className="text-sm font-bold tracking-tight">
+                              {pt.distanceKm} <span className="text-[11px] font-normal text-slate-300">km · {pt.sessions}次</span>
                             </div>
                           </div>
                         );
