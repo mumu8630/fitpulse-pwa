@@ -649,6 +649,38 @@ export function playWorkoutCompleteFanfare(
   }
 }
 
+export const DEFAULT_IOS_SHORTCUT_NAME = '练记倒计时';
+
+export function triggerIosShortcutTimer(
+  seconds: number,
+  shortcutName: string = DEFAULT_IOS_SHORTCUT_NAME,
+): void {
+  if (typeof window === 'undefined' || typeof document === 'undefined') return;
+  const safeSec = Math.max(1, Math.round(seconds));
+  const cleanName = shortcutName.trim() || DEFAULT_IOS_SHORTCUT_NAME;
+  const url = `shortcuts://run-shortcut?name=${encodeURIComponent(cleanName)}&input=text&text=${safeSec}`;
+  try {
+    const a = document.createElement('a');
+    a.href = url;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    window.setTimeout(() => {
+      try {
+        document.body.removeChild(a);
+      } catch {
+        // ignore
+      }
+    }, 300);
+  } catch {
+    try {
+      window.location.href = url;
+    } catch {
+      // ignore
+    }
+  }
+}
+
 export async function acquireWakeLock(): Promise<WakeLockSentinel | null> {
   try {
     if (typeof navigator === 'undefined' || !('wakeLock' in navigator)) return null;
