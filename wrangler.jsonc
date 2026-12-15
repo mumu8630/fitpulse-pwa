@@ -11,5 +11,19 @@
       "binding": "FITPULSE_KV",
       "id": "300876c02e2f48ceb287de1341a0befa"
     }
+  ],
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "PUSH_TIMER",
+        "class_name": "PushTimerDO"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": ["PushTimerDO"]
+    }
   ]
 }

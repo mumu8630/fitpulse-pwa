@@ -39,6 +39,14 @@ import {
   type WorkoutSoundId,
 } from '../engine/workoutAudio';
 import {
+  cancelRestPush,
+  disableWorkoutPush,
+  enableWorkoutPush,
+  isWebPushEnabled,
+  scheduleRestPush,
+  sendTestWorkoutPush,
+} from '../engine/workoutPush';
+import {
   completeOneSet,
   initSessionProgress,
   toCheckinStates,
@@ -173,6 +181,9 @@ export function WorkoutModeModal({
   const [ticksEnabled, setTicksEnabled] = useState<boolean>(loadSavedTicksEnabled);
   const [bgKeepAliveEnabled, setBgKeepAliveEnabled] = useState<boolean>(loadSavedBgKeepAlive);
   const [coachVoiceEnabled, setCoachVoiceEnabled] = useState<boolean>(loadSavedCoachVoice);
+  const [webPushEnabled, setWebPushEnabled] = useState<boolean>(isWebPushEnabled);
+  const [webPushBusy, setWebPushBusy] = useState(false);
+  const [webPushHint, setWebPushHint] = useState<string | null>(null);
   const [customRingtoneName, setCustomRingtoneName] = useState<string | null>(null);
   const [showSoundConfig, setShowSoundConfig] = useState(false);
 
@@ -202,6 +213,8 @@ export function WorkoutModeModal({
   bgKeepAliveRef.current = bgKeepAliveEnabled;
   const coachVoiceRef = useRef(coachVoiceEnabled);
   coachVoiceRef.current = coachVoiceEnabled;
+  const webPushRef = useRef(webPushEnabled);
+  webPushRef.current = webPushEnabled;
 
   // Hydrate when modal transitions to open
   const prevOpenRef = useRef(false);
@@ -248,10 +261,12 @@ export function WorkoutModeModal({
     if (!open) {
       stopAlarmLoop();
       stopBackgroundKeepAlive();
+      void cancelRestPush();
     }
     return () => {
       stopAlarmLoop();
       stopBackgroundKeepAlive();
+      void cancelRestPush();
     };
   }, [open]);
 
@@ -368,6 +383,9 @@ export function WorkoutModeModal({
       lastMetaSecondRef.current = null;
       coachSpokenForRestRef.current = false;
       setRestRemainingSec(0);
+      if (webPushRef.current) {
+        void cancelRestPush();
+      }
 
       if (playSound && soundRef.current) {
         if (phase === 'resting_next') {
@@ -453,17 +471,27 @@ export function WorkoutModeModal({
 
     tick();
     const id = window.setInterval(tick, 200);
-    return () => window.clearInterval(id);
+    const onVisTick = () => {
+      if (document.visibilityState === 'visible') {
+        tick();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisTick);
+    return () => {
+      window.clearInterval(id);
+      document.removeEventListener('visibilitychange', onVisTick);
+    };
   }, [open, phase, finishRestPhase]);
 
   const startRest = (targetPhase: 'resting' | 'resting_next', durationSec: number) => {
     stopAlarmLoop();
     unlockAudioContext();
     const safeSec = Math.max(5, Math.round(durationSec));
+    const endAt = Date.now() + safeSec * 1000;
     lastTickSecondRef.current = null;
     lastMetaSecondRef.current = null;
     coachSpokenForRestRef.current = false;
-    restEndAtRef.current = Date.now() + safeSec * 1000;
+    restEndAtRef.current = endAt;
     restTotalSecRef.current = safeSec;
     setRestTotalSec(safeSec);
     setRestRemainingSec(safeSec);
@@ -471,6 +499,13 @@ export function WorkoutModeModal({
     if (bgKeepAliveRef.current) {
       startBackgroundKeepAlive('组间休息倒计时', `${activeEx?.name ?? '训练中'} · 准备下一组`);
       updateBackgroundKeepAliveProgress(safeSec, safeSec, activeEx?.name ?? '训练中');
+    }
+    if (webPushRef.current) {
+      void scheduleRestPush({
+        fireAtMs: endAt,
+        title: '🔔 休息结束！',
+        body: `${activeEx?.name ?? '下一组'} 开始训练`,
+      });
     }
   };
 
@@ -484,6 +519,13 @@ export function WorkoutModeModal({
     const newRem = (nextEnd - Date.now()) / 1000;
     setRestRemainingSec(newRem);
     if (newRem > restTotalSec) setRestTotalSec(Math.ceil(newRem));
+    if (webPushRef.current) {
+      void scheduleRestPush({
+        fireAtMs: nextEnd,
+        title: '🔔 休息结束！',
+        body: `${activeEx?.name ?? '下一组'} 开始训练`,
+      });
+    }
   };
 
   const activeRestSec = activeEx?.restSeconds ?? defaultRestSeconds;
@@ -838,6 +880,75 @@ export function WorkoutModeModal({
                   <Upload className="w-3.5 h-3.5 text-[#24C789]" />
                   <span>上传本地铃声 / 音乐（MP3 / M4A / WAV）</span>
                 </button>
+              )}
+            </div>
+
+            {/* Background System Web Push Notification */}
+            <div className="pt-2 border-t border-white/10 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold text-white/90">
+                    后台系统推送提醒
+                  </p>
+                  <p className="text-[10px] text-white/45 leading-snug">
+                    刷抖音/听歌不被打断，支持 -15s/+15s 与跳过实时同步
+                  </p>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {webPushEnabled && (
+                    <button
+                      type="button"
+                      disabled={webPushBusy}
+                      onClick={async () => {
+                        setWebPushBusy(true);
+                        setWebPushHint('正在发送测试推送...');
+                        const res = await sendTestWorkoutPush();
+                        setWebPushHint(
+                          res.ok
+                            ? '✅ 已发送！请看手机顶部系统通知横幅'
+                            : res.error ?? '发送失败',
+                        );
+                        setWebPushBusy(false);
+                      }}
+                      className="rounded-full bg-white/10 hover:bg-white/16 px-2 py-1 text-[10px] text-white/80 disabled:opacity-40"
+                    >
+                      测试推送
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    disabled={webPushBusy}
+                    onClick={async () => {
+                      if (webPushEnabled) {
+                        await disableWorkoutPush();
+                        setWebPushEnabled(false);
+                        setWebPushHint('已关闭后台系统推送');
+                        return;
+                      }
+                      setWebPushBusy(true);
+                      setWebPushHint('正在请求通知权限...');
+                      const res = await enableWorkoutPush();
+                      if (res.ok) {
+                        setWebPushEnabled(true);
+                        setWebPushHint('✅ 已开启！切后台刷抖音到点也会弹系统提醒');
+                      } else {
+                        setWebPushEnabled(false);
+                        setWebPushHint(res.error ?? '开启失败');
+                      }
+                      setWebPushBusy(false);
+                    }}
+                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors disabled:opacity-40 ${
+                      webPushEnabled
+                        ? 'bg-[#24C789] text-[#0F1117]'
+                        : 'bg-white/10 text-white/55'
+                    }`}
+                  >
+                    {webPushBusy ? '处理中...' : webPushEnabled ? '已开启' : '未开启'}
+                  </button>
+                </div>
+              </div>
+              {webPushHint && (
+                <p className="text-[10px] text-white/65 leading-relaxed">{webPushHint}</p>
               )}
             </div>
           </div>
