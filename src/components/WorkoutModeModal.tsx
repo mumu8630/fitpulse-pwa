@@ -21,7 +21,6 @@ import { buildCheckinSummary, resolvePlanExerciseWeight } from '../engine/planPa
 import { buildExtraPlanExercise } from './ExtraWorkoutSheet';
 import {
   acquireWakeLock,
-  DEFAULT_IOS_SHORTCUT_NAME,
   playCountdownTick,
   playWorkoutCompleteFanfare,
   previewWorkoutSound,
@@ -33,7 +32,6 @@ import {
   startBackgroundKeepAlive,
   stopAlarmLoop,
   stopBackgroundKeepAlive,
-  triggerIosShortcutTimer,
   unlockAudioContext,
   updateBackgroundKeepAliveMeta,
   updateBackgroundKeepAliveProgress,
@@ -75,8 +73,6 @@ const SOUND_ID_KEY = 'fitpulse_workout_sound_id_v2';
 const TICKS_ENABLED_KEY = 'fitpulse_workout_ticks_v1';
 const BG_KEEPALIVE_KEY = 'fitpulse_workout_bg_keepalive_v1';
 const COACH_VOICE_KEY = 'fitpulse_workout_coach_v1';
-const IOS_SHORTCUT_ENABLED_KEY = 'fitpulse_workout_ios_shortcut_v1';
-const IOS_SHORTCUT_NAME_KEY = 'fitpulse_workout_ios_shortcut_name_v1';
 const REST_PRESETS = [60, 90, 120];
 
 function loadSavedRestSeconds(): number {
@@ -140,24 +136,6 @@ function loadSavedCoachVoice(): boolean {
   return true;
 }
 
-function loadSavedIosShortcutEnabled(): boolean {
-  try {
-    return localStorage.getItem(IOS_SHORTCUT_ENABLED_KEY) === 'true';
-  } catch {
-    return false;
-  }
-}
-
-function loadSavedIosShortcutName(): string {
-  try {
-    const raw = localStorage.getItem(IOS_SHORTCUT_NAME_KEY);
-    if (raw && raw.trim()) return raw.trim();
-  } catch {
-    // ignore
-  }
-  return DEFAULT_IOS_SHORTCUT_NAME;
-}
-
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.ceil(sec));
   const mm = String(Math.floor(s / 60)).padStart(2, '0');
@@ -195,9 +173,6 @@ export function WorkoutModeModal({
   const [ticksEnabled, setTicksEnabled] = useState<boolean>(loadSavedTicksEnabled);
   const [bgKeepAliveEnabled, setBgKeepAliveEnabled] = useState<boolean>(loadSavedBgKeepAlive);
   const [coachVoiceEnabled, setCoachVoiceEnabled] = useState<boolean>(loadSavedCoachVoice);
-  const [iosShortcutEnabled, setIosShortcutEnabled] = useState<boolean>(loadSavedIosShortcutEnabled);
-  const [iosShortcutName, setIosShortcutName] = useState<string>(loadSavedIosShortcutName);
-  const [showShortcutGuide, setShowShortcutGuide] = useState(false);
   const [customRingtoneName, setCustomRingtoneName] = useState<string | null>(null);
   const [showSoundConfig, setShowSoundConfig] = useState(false);
 
@@ -227,10 +202,6 @@ export function WorkoutModeModal({
   bgKeepAliveRef.current = bgKeepAliveEnabled;
   const coachVoiceRef = useRef(coachVoiceEnabled);
   coachVoiceRef.current = coachVoiceEnabled;
-  const iosShortcutEnabledRef = useRef(iosShortcutEnabled);
-  iosShortcutEnabledRef.current = iosShortcutEnabled;
-  const iosShortcutNameRef = useRef(iosShortcutName);
-  iosShortcutNameRef.current = iosShortcutName;
 
   // Hydrate when modal transitions to open
   const prevOpenRef = useRef(false);
@@ -482,16 +453,7 @@ export function WorkoutModeModal({
 
     tick();
     const id = window.setInterval(tick, 200);
-    const onVisTick = () => {
-      if (document.visibilityState === 'visible') {
-        tick();
-      }
-    };
-    document.addEventListener('visibilitychange', onVisTick);
-    return () => {
-      window.clearInterval(id);
-      document.removeEventListener('visibilitychange', onVisTick);
-    };
+    return () => window.clearInterval(id);
   }, [open, phase, finishRestPhase]);
 
   const startRest = (targetPhase: 'resting' | 'resting_next', durationSec: number) => {
@@ -509,9 +471,6 @@ export function WorkoutModeModal({
     if (bgKeepAliveRef.current) {
       startBackgroundKeepAlive('组间休息倒计时', `${activeEx?.name ?? '训练中'} · 准备下一组`);
       updateBackgroundKeepAliveProgress(safeSec, safeSec, activeEx?.name ?? '训练中');
-    }
-    if (iosShortcutEnabledRef.current) {
-      triggerIosShortcutTimer(safeSec, iosShortcutNameRef.current);
     }
   };
 
@@ -879,88 +838,6 @@ export function WorkoutModeModal({
                   <Upload className="w-3.5 h-3.5 text-[#24C789]" />
                   <span>上传本地铃声 / 音乐（MP3 / M4A / WAV）</span>
                 </button>
-              )}
-            </div>
-
-            {/* iOS Native Dynamic Island via Shortcuts */}
-            <div className="pt-2 border-t border-white/10 space-y-2">
-              <div className="flex items-center justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-white/90">
-                    iOS 原生灵动岛倒计时
-                  </p>
-                  <p className="text-[10px] text-white/45 leading-snug">
-                    点休息自动拉起快捷指令，刷抖音/听歌不被打断
-                  </p>
-                </div>
-                <div className="flex items-center gap-1.5 shrink-0">
-                  <button
-                    type="button"
-                    onClick={() => setShowShortcutGuide((v) => !v)}
-                    className="rounded-full bg-white/8 hover:bg-white/14 px-2 py-1 text-[10px] text-white/70"
-                  >
-                    {showShortcutGuide ? '收起教程' : '配置教程'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setIosShortcutEnabled((v) => {
-                        const next = !v;
-                        try {
-                          localStorage.setItem(IOS_SHORTCUT_ENABLED_KEY, String(next));
-                        } catch {
-                          // ignore
-                        }
-                        if (next) setShowShortcutGuide(true);
-                        return next;
-                      });
-                    }}
-                    className={`rounded-full px-2.5 py-1 text-[11px] font-semibold transition-colors ${
-                      iosShortcutEnabled
-                        ? 'bg-[#24C789] text-[#0F1117]'
-                        : 'bg-white/10 text-white/55'
-                    }`}
-                  >
-                    {iosShortcutEnabled ? '已开启' : '未开启'}
-                  </button>
-                </div>
-              </div>
-
-              {(iosShortcutEnabled || showShortcutGuide) && (
-                <div className="rounded-xl bg-white/5 border border-white/10 p-2.5 space-y-2">
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={iosShortcutName}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setIosShortcutName(val);
-                        try {
-                          localStorage.setItem(IOS_SHORTCUT_NAME_KEY, val);
-                        } catch {
-                          // ignore
-                        }
-                      }}
-                      placeholder={DEFAULT_IOS_SHORTCUT_NAME}
-                      className="flex-1 min-w-0 rounded-lg bg-white/8 border border-white/10 px-2.5 py-1.5 text-xs text-white placeholder:text-white/35 focus:outline-none focus:border-[#24C789]"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => triggerIosShortcutTimer(5, iosShortcutName)}
-                      className="rounded-lg bg-[#24C789]/20 hover:bg-[#24C789]/30 border border-[#24C789]/40 px-2.5 py-1.5 text-[11px] font-semibold text-[#24C789] shrink-0"
-                    >
-                      测试 5 秒
-                    </button>
-                  </div>
-                  {showShortcutGuide && (
-                    <ol className="text-[11px] text-white/65 space-y-1 list-decimal list-inside leading-relaxed">
-                      <li>打开 iPhone 自带「快捷指令」App，点右上角 + 新建</li>
-                      <li>顶部改名为「<span className="text-white font-semibold">{iosShortcutName.trim() || DEFAULT_IOS_SHORTCUT_NAME}</span>」</li>
-                      <li>添加操作，搜索并选择「<span className="text-white font-semibold">开始计时器</span>」</li>
-                      <li>时长选「<span className="text-white font-semibold">快捷指令输入</span>」，单位选「<span className="text-white font-semibold">秒</span>」即可</li>
-                    </ol>
-                  )}
-                </div>
               )}
             </div>
           </div>
