@@ -481,6 +481,9 @@ export function ExtraWorkoutSheet({
                         }`}
                       >
                         {h.name}
+                        <span className={active ? 'opacity-85 ml-1' : 'text-slate-400 ml-1'}>
+                          {h.count}次
+                        </span>
                       </button>
                     );
                   })}
@@ -519,11 +522,16 @@ export function ExtraWorkoutSheet({
                             <Check className="w-3 h-3" strokeWidth={3} />
                           </span>
                           <div className="min-w-0">
-                            <p className="text-sm font-semibold text-slate-800 truncate">
-                              {h.name}
-                            </p>
+                            <div className="flex items-center gap-1.5">
+                              <p className="text-sm font-semibold text-slate-800 truncate">
+                                {h.name}
+                              </p>
+                              <span className="shrink-0 rounded-full bg-emerald-100/80 text-emerald-700 px-1.5 py-0.5 text-[10px] font-bold tabular-nums">
+                                {h.count}次
+                              </span>
+                            </div>
                             <p className="text-[11px] text-slate-400 tabular-nums">
-                              练过 {h.count} 次 · 上次 {h.lastReps}×{h.lastSets} · {h.lastDate.slice(5)}
+                              上次 {h.lastReps}×{h.lastSets} · {h.lastDate.slice(5)}
                             </p>
                           </div>
                         </button>

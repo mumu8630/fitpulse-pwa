@@ -12,6 +12,7 @@ import {
   getCustomExercises,
   getOrInitPlan,
   getOrInitProfile,
+  renameWorkoutItems,
   saveCustomExercise,
   savePlan,
   saveWorkout,
@@ -174,6 +175,25 @@ export function App() {
     scheduleAutoCloudSync();
   };
 
+  const handleRenameWorkoutItem = async (params: {
+    workoutId: string;
+    itemId: string;
+    oldName: string;
+    newName: string;
+    applyToAll: boolean;
+  }) => {
+    const count = await renameWorkoutItems(params);
+    if (count > 0) {
+      await refreshAll();
+      showToast(
+        params.applyToAll && count > 1
+          ? `已批量将 ${count} 条「${params.oldName}」改为「${params.newName.trim()}」`
+          : `已改为「${params.newName.trim()}」`,
+      );
+      scheduleAutoCloudSync();
+    }
+  };
+
   const handleSaveWeight = async (weight: WeightLog) => {
     checkWeightMilestone(weights, weight.weightKg);
     await upsertWeight(weight);
@@ -304,6 +324,7 @@ export function App() {
                 weights={weights}
                 onDeleteWorkout={handleDeleteWorkout}
                 onDeleteWeight={handleDeleteWeight}
+                onRenameWorkoutItem={handleRenameWorkoutItem}
               />
             )}
             {tab === 'settings' && (

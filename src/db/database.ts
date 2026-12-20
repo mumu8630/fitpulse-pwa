@@ -1,4 +1,5 @@
 import Dexie, { type Table } from 'dexie';
+import { findExerciseByText } from '../engine/exercises';
 import type {
   CustomExercise,
   CustomRingtone,
@@ -277,6 +278,62 @@ export async function saveWorkout(log: WorkoutLog): Promise<void> {
 
 export async function deleteWorkout(id: string): Promise<void> {
   await db.workouts.delete(id);
+}
+
+export async function renameWorkoutItems(params: {
+  workoutId: string;
+  itemId: string;
+  oldName: string;
+  newName: string;
+  applyToAll: boolean;
+}): Promise<number> {
+  const cleanNew = params.newName.trim();
+  const cleanOld = params.oldName.trim();
+  if (!cleanNew || !cleanOld) return 0;
+
+  const customExercises = await db.customExercises.toArray();
+  const matched = findExerciseByText(cleanNew, customExercises);
+  const allWorkouts = await db.workouts.toArray();
+  let updatedCount = 0;
+
+  for (const log of allWorkouts) {
+    if (!params.applyToAll && log.id !== params.workoutId) continue;
+
+    let changed = false;
+    const nextItems = log.items.map((item) => {
+      const shouldRename = params.applyToAll
+        ? item.type === 'strength' && item.name.trim() === cleanOld
+        : item.id === params.itemId;
+      if (!shouldRename) return item;
+
+      changed = true;
+      updatedCount += 1;
+      return {
+        ...item,
+        name: cleanNew,
+        exerciseId: matched?.def.id ?? item.exerciseId,
+        muscleGroup: matched?.def.muscleGroup ?? item.muscleGroup,
+      };
+    });
+
+    if (changed) {
+      const nextRawText = log.rawText.includes(cleanOld)
+        ? log.rawText.split(cleanOld).join(cleanNew)
+        : log.rawText;
+      const nextPlanDayName =
+        log.planDayName && log.planDayName.includes(cleanOld)
+          ? log.planDayName.split(cleanOld).join(cleanNew)
+          : log.planDayName;
+      await db.workouts.put({
+        ...log,
+        items: nextItems,
+        rawText: nextRawText,
+        planDayName: nextPlanDayName,
+      });
+    }
+  }
+
+  return updatedCount;
 }
 
 export async function getAllWeights(): Promise<WeightLog[]> {
