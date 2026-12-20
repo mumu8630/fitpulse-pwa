@@ -937,6 +937,22 @@ export function SplitCheckinPanel({
           initialProgress={extraProgress}
           initialElapsedSec={extraElapsedSec}
           onElapsedChange={setExtraElapsedSec}
+          onUpdateExerciseRest={async (exerciseId, seconds) => {
+            setExtraSession((prev) => {
+              if (!prev) return prev;
+              return {
+                ...prev,
+                day: {
+                  ...prev.day,
+                  exercises: prev.day.exercises.map((ex) =>
+                    exerciseId === '__ALL__' || ex.id === exerciseId
+                      ? { ...ex, restSeconds: seconds }
+                      : ex,
+                  ),
+                },
+              };
+            });
+          }}
           onProgressChange={setExtraProgress}
           onFinishCheckin={async (finalProgress, durationMin, overrideDay) => {
             const targetDay = overrideDay ?? extraSession.day;

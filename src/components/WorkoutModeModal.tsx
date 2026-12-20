@@ -174,6 +174,7 @@ export function WorkoutModeModal({
   const [nextExIdAfterDone, setNextExIdAfterDone] = useState<string | null>(null);
 
   const [defaultRestSeconds, setDefaultRestSeconds] = useState<number>(loadSavedRestSeconds);
+  const [localRestOverrides, setLocalRestOverrides] = useState<Record<string, number>>({});
   const [restDraft, setRestDraft] = useState<string>('60');
   const [showRestConfig, setShowRestConfig] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(loadSavedSoundEnabled);
@@ -235,6 +236,7 @@ export function WorkoutModeModal({
       sessionStartAtRef.current = Date.now();
       setElapsedSec(initialElapsedSec);
       setShowRestConfig(false);
+      setLocalRestOverrides({});
       setShowSoundConfig(false);
       setSummaryNameDraft('');
       lastTickSecondRef.current = null;
@@ -539,7 +541,10 @@ export function WorkoutModeModal({
     }
   };
 
-  const activeRestSec = activeEx?.restSeconds ?? defaultRestSeconds;
+  const activeRestSec =
+    (activeEx ? localRestOverrides[activeEx.id] : undefined) ??
+    activeEx?.restSeconds ??
+    defaultRestSeconds;
 
   const totalDoneSets = useMemo(
     () => day.exercises.reduce((s, e) => s + Math.min(e.targetSets, progress[e.id] ?? 0), 0),
@@ -582,6 +587,7 @@ export function WorkoutModeModal({
   const applyRestForActive = (sec: number) => {
     const clamped = Math.min(600, Math.max(5, Math.round(sec)));
     setDefaultRestSeconds(clamped);
+    setLocalRestOverrides((prev) => ({ ...prev, [activeEx.id]: clamped }));
     setRestDraft(String(clamped));
     if (onUpdateExerciseRest) {
       void onUpdateExerciseRest(activeEx.id, clamped);
