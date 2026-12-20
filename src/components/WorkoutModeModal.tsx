@@ -483,7 +483,11 @@ export function WorkoutModeModal({
     };
   }, [open, phase, finishRestPhase]);
 
-  const startRest = (targetPhase: 'resting' | 'resting_next', durationSec: number) => {
+  const startRest = (
+    targetPhase: 'resting' | 'resting_next',
+    durationSec: number,
+    nextExerciseName?: string,
+  ) => {
     stopAlarmLoop();
     unlockAudioContext();
     const safeSec = Math.max(5, Math.round(durationSec));
@@ -496,15 +500,19 @@ export function WorkoutModeModal({
     setRestTotalSec(safeSec);
     setRestRemainingSec(safeSec);
     setPhase(targetPhase);
+    const displayTarget = nextExerciseName ?? activeEx?.name ?? '下一组';
     if (bgKeepAliveRef.current) {
-      startBackgroundKeepAlive('组间休息倒计时', `${activeEx?.name ?? '训练中'} · 准备下一组`);
-      updateBackgroundKeepAliveProgress(safeSec, safeSec, activeEx?.name ?? '训练中');
+      startBackgroundKeepAlive(
+        '组间休息倒计时',
+        nextExerciseName ? `下一项 · ${nextExerciseName}` : `${displayTarget} · 准备下一组`,
+      );
+      updateBackgroundKeepAliveProgress(safeSec, safeSec, displayTarget);
     }
     if (webPushRef.current) {
       void scheduleRestPush({
         fireAtMs: endAt,
         title: '🔔 休息结束！',
-        body: `${activeEx?.name ?? '下一组'} 开始训练`,
+        body: nextExerciseName ? `准备下一个动作：${nextExerciseName}` : `${displayTarget} 开始训练`,
       });
     }
   };
@@ -520,10 +528,13 @@ export function WorkoutModeModal({
     setRestRemainingSec(newRem);
     if (newRem > restTotalSec) setRestTotalSec(Math.ceil(newRem));
     if (webPushRef.current) {
+      const nextName = phase === 'resting_next' ? nextExObjRef.current?.name : undefined;
       void scheduleRestPush({
         fireAtMs: nextEnd,
         title: '🔔 休息结束！',
-        body: `${activeEx?.name ?? '下一组'} 开始训练`,
+        body: nextName
+          ? `准备下一个动作：${nextName}`
+          : `${activeEx?.name ?? '下一组'} 开始训练`,
       });
     }
   };
@@ -590,11 +601,14 @@ export function WorkoutModeModal({
     }
 
     if (res.isLastSetOfExercise) {
+      const nextEx = res.nextUnfinishedExerciseId
+        ? day.exercises.find((e) => e.id === res.nextUnfinishedExerciseId) ?? null
+        : null;
       if (soundEnabled && coachVoiceEnabled) {
         speakCoachExerciseDone(activeEx.name);
       }
       setNextExIdAfterDone(res.nextUnfinishedExerciseId);
-      setPhase('exercise_done');
+      startRest('resting_next', activeRestSec, nextEx?.name);
       return;
     }
 
@@ -1058,12 +1072,28 @@ export function WorkoutModeModal({
         {(phase === 'ready' || phase === 'resting' || phase === 'resting_next') && (
           <div className="w-full max-w-sm flex flex-col items-center text-center">
             {/* Exercise Title */}
-            <h2 className="text-3xl font-bold tracking-tight text-white">
-              {phase === 'resting_next' && nextExerciseObj ? nextExerciseObj.name : activeEx.name}
-            </h2>
-            <p className="mt-1.5 text-sm text-white/45 tabular-nums">
-              {activeEx.targetReps}次{resolvedWeight ? ` · ${resolvedWeight}kg` : ''}
-            </p>
+            {phase === 'resting_next' && nextExerciseObj ? (
+              <>
+                <h2 className="text-3xl font-bold tracking-tight text-white">
+                  {nextExerciseObj.name}
+                </h2>
+                <p className="mt-1.5 text-sm text-white/45 tabular-nums">
+                  下一项 · {nextExerciseObj.targetReps}次
+                  {resolvePlanExerciseWeight(nextExerciseObj, profile)
+                    ? ` · ${resolvePlanExerciseWeight(nextExerciseObj, profile)}kg`
+                    : ''}
+                </p>
+              </>
+            ) : (
+              <>
+                <h2 className="text-3xl font-bold tracking-tight text-white">
+                  {activeEx.name}
+                </h2>
+                <p className="mt-1.5 text-sm text-white/45 tabular-nums">
+                  {activeEx.targetReps}次{resolvedWeight ? ` · ${resolvedWeight}kg` : ''}
+                </p>
+              </>
+            )}
 
             {/* Giant 240px Circle: GO -> Countdown */}
             <div className="relative w-60 h-60 my-8 flex items-center justify-center">
