@@ -917,6 +917,7 @@ export function SplitCheckinPanel({
         plan={plan}
         profile={profile}
         customExercises={customExercises}
+        workouts={workouts}
         onStart={(config) => {
           setShowExtraSheet(false);
           setExtraProgress({});

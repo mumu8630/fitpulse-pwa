@@ -1,4 +1,4 @@
-import { Check, Dumbbell, Flame, Minus, Plus, Timer, X } from 'lucide-react';
+import { Check, Dumbbell, Flame, History, Minus, Plus, SlidersHorizontal, Timer, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import type {
   CustomExercise,
@@ -6,6 +6,7 @@ import type {
   PlanExercise,
   SplitDayPlan,
   UserProfile,
+  WorkoutLog,
   WorkoutPlan,
 } from '../db/types';
 import { findExerciseByText } from '../engine/exercises';
@@ -22,8 +23,67 @@ interface ExtraWorkoutSheetProps {
   plan: WorkoutPlan;
   profile: UserProfile;
   customExercises: CustomExercise[];
+  workouts?: WorkoutLog[];
   onStart: (config: ExtraWorkoutLaunchConfig) => void;
   onClose: () => void;
+}
+
+interface ExtraHistoryEntry {
+  key: string;
+  name: string;
+  muscleGroup: MuscleGroup;
+  count: number;
+  lastReps: number;
+  lastSets: number;
+  lastDate: string;
+  lastTimestamp: number;
+}
+
+function buildExtraWorkoutHistory(workouts: WorkoutLog[]): ExtraHistoryEntry[] {
+  const map = new Map<string, ExtraHistoryEntry>();
+  for (const log of workouts) {
+    const isExtra =
+      Boolean(log.rawText?.startsWith('加练打卡')) ||
+      Boolean(log.planDayName?.startsWith('加练')) ||
+      log.planDayName === '自由加练';
+    if (!isExtra) continue;
+
+    for (const item of log.items) {
+      if (item.type !== 'strength') continue;
+      const cleanName = item.name.trim();
+      if (!cleanName || cleanName === '自由计数') continue;
+
+      const key = cleanName.toLowerCase();
+      const ts = log.timestamp || Date.parse(log.date) || 0;
+      const reps = Math.max(1, Math.round(item.reps ?? 15));
+      const sets = Math.max(1, Math.round(item.sets ?? 4));
+      const existing = map.get(key);
+      if (!existing) {
+        map.set(key, {
+          key,
+          name: cleanName,
+          muscleGroup: item.muscleGroup,
+          count: 1,
+          lastReps: reps,
+          lastSets: sets,
+          lastDate: log.date,
+          lastTimestamp: ts,
+        });
+      } else {
+        existing.count += 1;
+        if (ts >= existing.lastTimestamp) {
+          existing.lastReps = reps;
+          existing.lastSets = sets;
+          existing.lastDate = log.date;
+          existing.lastTimestamp = ts;
+        }
+      }
+    }
+  }
+
+  return Array.from(map.values()).sort(
+    (a, b) => b.count - a.count || b.lastTimestamp - a.lastTimestamp,
+  );
 }
 
 const REST_OPTIONS = [60, 90, 120];
@@ -63,16 +123,20 @@ export function ExtraWorkoutSheet({
   plan,
   profile,
   customExercises,
+  workouts = [],
   onStart,
   onClose,
 }: ExtraWorkoutSheetProps) {
-  const [tab, setTab] = useState<'counter' | 'split'>('counter');
+  const [tab, setTab] = useState<'counter' | 'history' | 'split'>('counter');
   const [repsDraft, setRepsDraft] = useState('15');
   const [setsDraft, setSetsDraft] = useState('4');
   const [restSeconds, setRestSeconds] = useState(60);
   const [restDraft, setRestDraft] = useState('60');
   const [exerciseName, setExerciseName] = useState('');
+  const [selectedHistoryKeys, setSelectedHistoryKeys] = useState<string[]>([]);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
+
+  const extraHistory = useMemo(() => buildExtraWorkoutHistory(workouts), [workouts]);
 
   const reps = Math.min(200, Math.max(1, Number(repsDraft) || 15));
   const sets = Math.min(50, Math.max(1, Number(setsDraft) || 4));
@@ -85,6 +149,30 @@ export function ExtraWorkoutSheet({
     const state = toCheckinStates([ex], { [ex.id]: ex.targetSets });
     return buildCheckinSummary(day, state, profile);
   }, [trimmedName, reps, sets, restSeconds, customExercises, profile]);
+
+  const selectedHistoryExercises = useMemo<PlanExercise[]>(() => {
+    const keySet = new Set(selectedHistoryKeys);
+    return extraHistory
+      .filter((h) => keySet.has(h.key))
+      .map((h, idx) => ({
+        ...buildExtraPlanExercise(h.name, h.lastReps, h.lastSets, restSeconds, customExercises),
+        id: `extra_hist_${idx}_${h.key}`,
+      }));
+  }, [extraHistory, selectedHistoryKeys, restSeconds, customExercises]);
+
+  const historyPreviewSummary = useMemo(() => {
+    if (selectedHistoryExercises.length === 0) return null;
+    const day: SplitDayPlan = {
+      id: 'extra_history',
+      name: '加练',
+      exercises: selectedHistoryExercises,
+    };
+    const progress: Record<string, number> = {};
+    for (const ex of selectedHistoryExercises) {
+      progress[ex.id] = ex.targetSets;
+    }
+    return buildCheckinSummary(day, toCheckinStates(selectedHistoryExercises, progress), profile);
+  }, [selectedHistoryExercises, profile]);
 
   const allExercisesFlat = useMemo(() => {
     const list: PlanExercise[] = [];
@@ -117,6 +205,19 @@ export function ExtraWorkoutSheet({
     );
   };
 
+  const toggleSelectHistory = (key: string) => {
+    setSelectedHistoryKeys((prev) =>
+      prev.includes(key) ? prev.filter((item) => item !== key) : [...prev, key],
+    );
+  };
+
+  const applyHistoryToCounter = (h: ExtraHistoryEntry) => {
+    setExerciseName(h.name);
+    setRepsDraft(String(h.lastReps));
+    setSetsDraft(String(h.lastSets));
+    setTab('counter');
+  };
+
   const handleStart = () => {
     if (tab === 'counter') {
       const ex = buildExtraPlanExercise(trimmedName, reps, sets, restSeconds, customExercises);
@@ -127,6 +228,25 @@ export function ExtraWorkoutSheet({
           exercises: [ex],
         },
         isPureCounter: trimmedName.length === 0,
+      });
+      return;
+    }
+
+    if (tab === 'history') {
+      if (selectedHistoryExercises.length === 0) return;
+      const titleNames = selectedHistoryExercises
+        .map((e) => e.name)
+        .slice(0, 2)
+        .join('、');
+      const suffix =
+        selectedHistoryExercises.length > 2 ? `等${selectedHistoryExercises.length}项` : '';
+      onStart({
+        day: {
+          id: 'extra_history',
+          name: `加练 · ${titleNames}${suffix}`,
+          exercises: selectedHistoryExercises,
+        },
+        isPureCounter: false,
       });
       return;
     }
@@ -172,18 +292,19 @@ export function ExtraWorkoutSheet({
         </div>
 
         {/* Mode Switcher */}
-        <div className="grid grid-cols-2 rounded-2xl bg-slate-100 p-1">
+        <div className="grid grid-cols-3 rounded-2xl bg-slate-100 p-1">
           {(
             [
-              ['counter', '自由计数'],
-              ['split', '选三分化动作'],
+              ['counter', '自由输入'],
+              ['history', extraHistory.length > 0 ? `历史加练 (${extraHistory.length})` : '历史加练'],
+              ['split', '三分化动作'],
             ] as const
           ).map(([id, label]) => (
             <button
               key={id}
               type="button"
               onClick={() => setTab(id)}
-              className={`py-2 rounded-xl text-xs font-semibold transition-all ${
+              className={`py-2 rounded-xl text-xs font-semibold transition-all tabular-nums ${
                 tab === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
               }`}
             >
@@ -333,10 +454,143 @@ export function ExtraWorkoutSheet({
                 type="text"
                 value={exerciseName}
                 onChange={(e) => setExerciseName(e.target.value)}
-                placeholder="如：俯卧撑、西西里卷腹、哑铃侧平举"
+                placeholder="如：保加利亚深蹲、俯卧撑、西西里卷腹"
                 className="w-full rounded-2xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 focus:bg-white focus:border-emerald-400 focus:outline-none"
               />
+              {extraHistory.length > 0 && (
+                <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                  <span className="text-[10px] text-slate-400 inline-flex items-center gap-0.5">
+                    <History className="w-3 h-3" />
+                    常练：
+                  </span>
+                  {extraHistory.slice(0, 5).map((h) => {
+                    const active = trimmedName === h.name;
+                    return (
+                      <button
+                        key={h.key}
+                        type="button"
+                        onClick={() => {
+                          setExerciseName(h.name);
+                          setRepsDraft(String(h.lastReps));
+                          setSetsDraft(String(h.lastSets));
+                        }}
+                        className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border transition-all tabular-nums ${
+                          active
+                            ? 'bg-emerald-500 text-white border-emerald-500'
+                            : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
+                        }`}
+                      >
+                        {h.name}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
+          </div>
+        ) : tab === 'history' ? (
+          <div className="space-y-3">
+            {extraHistory.length > 0 ? (
+              <>
+                <div className="max-h-[38vh] overflow-y-auto space-y-1.5 pr-0.5">
+                  {extraHistory.map((h) => {
+                    const selected = selectedHistoryKeys.includes(h.key);
+                    return (
+                      <div
+                        key={h.key}
+                        className={`rounded-2xl border px-3 py-2.5 flex items-center justify-between gap-2 transition-all ${
+                          selected
+                            ? 'bg-emerald-50 border-emerald-400'
+                            : 'bg-slate-50/80 border-slate-200/70 hover:bg-slate-100/70'
+                        }`}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectHistory(h.key)}
+                          className="flex-1 min-w-0 flex items-center gap-2.5 text-left"
+                        >
+                          <span
+                            className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${
+                              selected
+                                ? 'bg-emerald-500 text-white'
+                                : 'bg-white border border-slate-300 text-transparent'
+                            }`}
+                          >
+                            <Check className="w-3 h-3" strokeWidth={3} />
+                          </span>
+                          <div className="min-w-0">
+                            <p className="text-sm font-semibold text-slate-800 truncate">
+                              {h.name}
+                            </p>
+                            <p className="text-[11px] text-slate-400 tabular-nums">
+                              练过 {h.count} 次 · 上次 {h.lastReps}×{h.lastSets} · {h.lastDate.slice(5)}
+                            </p>
+                          </div>
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => applyHistoryToCounter(h)}
+                          title="带入自由输入调整次数与组数"
+                          className="shrink-0 inline-flex items-center gap-1 rounded-xl bg-white border border-slate-200 hover:border-emerald-300 px-2 py-1 text-[11px] font-medium text-slate-600"
+                        >
+                          <SlidersHorizontal className="w-3 h-3 text-emerald-500" />
+                          改组数
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {/* Shared Rest Seconds Row for History Extra */}
+                <div className="flex items-center justify-between gap-2 pt-1 border-t border-slate-100">
+                  <span className="text-xs text-slate-500 font-medium inline-flex items-center gap-1 shrink-0">
+                    <Timer className="w-3.5 h-3.5 text-emerald-500" />
+                    组间休息
+                  </span>
+                  <div className="flex items-center gap-1.5">
+                    {REST_OPTIONS.map((sec) => (
+                      <button
+                        key={sec}
+                        type="button"
+                        onClick={() => {
+                          setRestSeconds(sec);
+                          setRestDraft(String(sec));
+                        }}
+                        className={`rounded-xl px-2.5 py-1 text-xs font-semibold tabular-nums transition-all ${
+                          restSeconds === sec
+                            ? 'bg-emerald-500 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                        }`}
+                      >
+                        {sec}s
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between text-xs px-1 pt-1 border-t border-slate-100">
+                  <span className="text-slate-500 tabular-nums">
+                    已选 {selectedHistoryExercises.length} 项
+                  </span>
+                  {historyPreviewSummary ? (
+                    <span className="font-bold text-emerald-600 tabular-nums inline-flex items-center gap-1">
+                      <Flame className="w-3.5 h-3.5 text-orange-500" />
+                      预计消耗 {historyPreviewSummary.totalKcal} kcal
+                    </span>
+                  ) : (
+                    <span className="text-slate-400">勾选历史动作即可连练</span>
+                  )}
+                </div>
+              </>
+            ) : (
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/70 py-8 px-4 text-center space-y-1.5">
+                <History className="w-6 h-6 text-slate-300 mx-auto" />
+                <p className="text-xs font-semibold text-slate-600">暂无历史加练项目</p>
+                <p className="text-[11px] text-slate-400">
+                  在「自由输入」或「三分化动作」完成加练打卡后，这里会自动统计你常练的项目
+                </p>
+              </div>
+            )}
           </div>
         ) : (
           <div className="space-y-2.5">
@@ -406,7 +660,10 @@ export function ExtraWorkoutSheet({
 
         <button
           type="button"
-          disabled={tab === 'split' && selectedExercises.length === 0}
+          disabled={
+            (tab === 'split' && selectedExercises.length === 0) ||
+            (tab === 'history' && selectedHistoryExercises.length === 0)
+          }
           onClick={handleStart}
           className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold py-3.5 text-sm shadow-sm active:scale-[0.98] transition-all"
         >
