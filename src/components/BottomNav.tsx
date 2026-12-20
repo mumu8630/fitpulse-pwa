@@ -16,7 +16,7 @@ const TABS: Array<{ id: TabId; label: string; icon: typeof Dumbbell }> = [
 
 export function BottomNav({ active, onChange }: BottomNavProps) {
   return (
-    <nav className="fixed bottom-0 inset-x-0 z-40 bg-white/90 backdrop-blur-lg border-t border-slate-200/80 safe-bottom">
+    <nav className="shrink-0 w-full relative z-40 bg-white/95 backdrop-blur-lg border-t border-slate-200/80 safe-bottom">
       <div className="max-w-lg mx-auto grid grid-cols-4 h-14">
         {TABS.map(({ id, label, icon: Icon }) => {
           const isActive = active === id;

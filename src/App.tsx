@@ -287,11 +287,15 @@ export function App() {
       : 0;
 
   return (
-    <div className="min-h-dvh bg-slate-50 text-slate-900">
+    <div className="h-[100dvh] w-full flex flex-col overflow-hidden bg-slate-50 text-slate-900">
       <SyncToast message={syncMessage} onDismiss={() => setSyncMessage(null)} />
 
-      <main className="max-w-lg mx-auto px-4 pt-3 pb-24 safe-top">
-        {!ready ? (
+      <div
+        key={tab}
+        className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]"
+      >
+        <main className="max-w-lg mx-auto px-4 pt-3 pb-6 safe-top">
+          {!ready ? (
           <div className="py-20 text-center text-sm text-slate-400">正在加载本地训练数据...</div>
         ) : (
           <>
@@ -347,7 +351,8 @@ export function App() {
             )}
           </>
         )}
-      </main>
+        </main>
+      </div>
 
       <BottomNav active={tab} onChange={setTab} />
       <WeightMilestoneModal
