@@ -342,9 +342,21 @@ export async function getAllWeights(): Promise<WeightLog[]> {
 }
 
 export async function upsertWeight(weightLog: WeightLog): Promise<void> {
+  await db.workouts; // keep db initialized
   await db.weights.put(weightLog);
-  if (weightLog.date === todayDateStr()) {
-    await updateProfile({ weightKg: weightLog.weightKg });
+  const all = await db.weights.toArray();
+  const latest = all.sort((a, b) => b.date.localeCompare(a.date))[0];
+  if (!latest || weightLog.date >= latest.date || weightLog.date === todayDateStr()) {
+    const patch: Partial<UserProfile> = { weightKg: weightLog.weightKg };
+    if (
+      typeof weightLog.bodyFatPct === 'number' &&
+      Number.isFinite(weightLog.bodyFatPct) &&
+      weightLog.bodyFatPct >= 3 &&
+      weightLog.bodyFatPct <= 60
+    ) {
+      patch.bodyFatPct = Number(weightLog.bodyFatPct.toFixed(1));
+    }
+    await updateProfile(patch);
   }
 }
 
@@ -467,10 +479,12 @@ export async function loadDemoData(): Promise<void> {
     const d = new Date(now - i * dayMs);
     const date = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
     const wVal = Number((71.6 - (20 - i) * 0.08 + Math.sin(i) * 0.18).toFixed(1));
+    const bfVal = Number((21.8 - (20 - i) * 0.11 + Math.cos(i) * 0.15).toFixed(1));
     if (i % 2 === 0 || i === 0) {
       demoWeights.push({
         date,
         weightKg: wVal,
+        bodyFatPct: bfVal,
         source: i % 4 === 0 ? 'shortcut' : 'manual',
         updatedAt: d.getTime(),
       });
@@ -550,6 +564,14 @@ export async function loadDemoData(): Promise<void> {
     await db.workouts.bulkPut(demoWorkouts);
     await db.weights.bulkPut(demoWeights);
   });
+
+  const latestWeight = demoWeights[demoWeights.length - 1];
+  if (latestWeight) {
+    await updateProfile({
+      weightKg: latestWeight.weightKg,
+      ...(latestWeight.bodyFatPct !== undefined ? { bodyFatPct: latestWeight.bodyFatPct } : {}),
+    });
+  }
 }
 
 const DEFAULT_RINGTONE_ID = 'default_ringtone';

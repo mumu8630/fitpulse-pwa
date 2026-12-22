@@ -39,6 +39,11 @@ export function App() {
   const [dietData, setDietData] = useState<DietCloudPayload>(() => loadCachedDietData());
   const [syncMessage, setSyncMessage] = useState<string | null>(null);
   const [weightMilestone, setWeightMilestone] = useState<WeightMilestoneInfo | null>(null);
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    scrollContainerRef.current?.scrollTo({ top: 0 });
+  }, [tab]);
   const [ready, setReady] = useState(false);
   const toastTimerRef = useRef<number | null>(null);
   const autoSyncTimerRef = useRef<number | null>(null);
@@ -198,7 +203,11 @@ export function App() {
     checkWeightMilestone(weights, weight.weightKg);
     await upsertWeight(weight);
     await refreshAll();
-    showToast(`体重已保存（${weight.weightKg} kg）`);
+    showToast(
+      weight.bodyFatPct !== undefined
+        ? `已保存（${weight.weightKg} kg · 体脂 ${weight.bodyFatPct}%）`
+        : `体重已保存（${weight.weightKg} kg）`,
+    );
     scheduleAutoCloudSync();
   };
 
@@ -291,7 +300,7 @@ export function App() {
       <SyncToast message={syncMessage} onDismiss={() => setSyncMessage(null)} />
 
       <div
-        key={tab}
+        ref={scrollContainerRef}
         className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch]"
       >
         <main className="max-w-lg mx-auto px-4 pt-3 pb-6 safe-top">
@@ -299,7 +308,7 @@ export function App() {
           <div className="py-20 text-center text-sm text-slate-400">正在加载本地训练数据...</div>
         ) : (
           <>
-            {tab === 'log' && (
+            <div className={tab === 'log' ? '' : 'hidden'}>
               <LogPage
                 profile={profile}
                 plan={plan}
@@ -320,7 +329,7 @@ export function App() {
                   scheduleAutoCloudSync();
                 }}
               />
-            )}
+            </div>
             {tab === 'trends' && <TrendsPage profile={profile} workouts={workouts} weights={weights} />}
             {tab === 'history' && (
               <HistoryPage

@@ -980,6 +980,7 @@ export function SettingsPage({
         waistCm={form.waistCm}
         neckCm={form.neckCm}
         hipCm={form.hipCm}
+        bodyFatPct={profile.bodyFatPct}
         dietMode={form.dietMode ?? 'dual'}
         cycleStartDate={form.cycleStartDate}
         cheatMeals={form.cheatMeals ?? []}

@@ -7,6 +7,7 @@ import {
   getToday112113Slot,
   recommendCalorieGoals,
   resolveCardioTriad,
+  simulateTargetWeightPlan,
 } from '../calorieCalc';
 import { BUILTIN_EXERCISES } from '../exercises';
 
@@ -381,5 +382,36 @@ describe('calorieCalc', () => {
       distanceKm: undefined,
       supportsDistance: false,
     });
+  });
+
+  it('prefers manual bodyFatPct and simulates target weight days & projected body fat', () => {
+    const manualRec = recommendCalorieGoals({
+      weightKg: 78,
+      heightCm: 175,
+      sex: 'male',
+      age: 28,
+      weeklyDaysGoal: 5,
+      fitnessGoal: 'cut',
+      bodyFatPct: 19.5,
+    });
+    expect(manualRec.bodyFatPct).toBe(19.5);
+    expect(manualRec.bodyFatMethod).toBe('manual');
+
+    const sim = simulateTargetWeightPlan({
+      currentWeightKg: 78,
+      targetWeightKg: 70,
+      currentBodyFatPct: 19.5,
+      heightCm: 175,
+      age: 28,
+      sex: 'male',
+      weeklyDaysGoal: 5,
+      dailyDeficitKcal: 650,
+    });
+    expect(sim.mode).toBe('cut');
+    expect(sim.weightDiffKg).toBe(-8);
+    expect(sim.estimatedDays).toBeGreaterThan(60);
+    expect(sim.projectedBodyFatPct).toBeLessThan(19.5);
+    expect(sim.projectedLeanMassKg).toBeGreaterThan(55);
+    expect(sim.targetBmi).toBeLessThan(24);
   });
 });

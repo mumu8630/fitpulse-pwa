@@ -202,8 +202,10 @@ type EnrichedWeightPoint = {
   date: string;
   label: string;
   weightKg?: number;
+  bodyFatPct?: number;
   totalKcal: number;
   deltaWeightKg: number | null;
+  deltaBodyFatPct: number | null;
   prevWeightDate?: string;
   deltaKcal: number | null;
 };
@@ -219,7 +221,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
 
   const [showCardio, setShowCardio] = useState(true);
   const [showStrength, setShowStrength] = useState(true);
-  const [weightChartMode, setWeightChartMode] = useState<'both' | 'weight' | 'kcal'>('both');
+  const [weightChartMode, setWeightChartMode] = useState<'both' | 'weight' | 'bodyfat' | 'kcal'>('both');
 
   const [pinnedCalorie, setPinnedCalorie] = useState<EnrichedCaloriePoint | null>(null);
   const [pinnedHeatmap, setPinnedHeatmap] = useState<HeatmapCell | null>(null);
@@ -291,29 +293,53 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
 
   const enrichedWeightSeries = useMemo<EnrichedWeightPoint[]>(() => {
     let prevWeightKg: number | null = null;
+    let prevBodyFatPct: number | null = null;
     let prevWeightDate: string | undefined;
     let prevKcal: number | null = null;
     return weightSeries.map((pt) => {
       const hasWt = typeof pt.weightKg === 'number';
+      const hasBf = typeof pt.bodyFatPct === 'number';
       const deltaWeightKg =
         hasWt && prevWeightKg !== null
           ? Number((pt.weightKg! - prevWeightKg).toFixed(1))
+          : null;
+      const deltaBodyFatPct =
+        hasBf && prevBodyFatPct !== null
+          ? Number((pt.bodyFatPct! - prevBodyFatPct).toFixed(1))
           : null;
       const usedPrevDate = hasWt ? prevWeightDate : undefined;
       if (hasWt) {
         prevWeightKg = pt.weightKg!;
         prevWeightDate = pt.date;
       }
+      if (hasBf) {
+        prevBodyFatPct = pt.bodyFatPct!;
+      }
       const deltaKcal = prevKcal !== null ? pt.totalKcal - prevKcal : null;
       if (pt.totalKcal > 0) prevKcal = pt.totalKcal;
       return {
         ...pt,
         deltaWeightKg,
+        deltaBodyFatPct,
         prevWeightDate: usedPrevDate,
         deltaKcal,
       };
     });
   }, [weightSeries]);
+
+  const bodyFatPointsOnly = useMemo(
+    () => enrichedWeightSeries.filter((p) => typeof p.bodyFatPct === 'number'),
+    [enrichedWeightSeries],
+  );
+  const bodyFatDelta =
+    bodyFatPointsOnly.length >= 2
+      ? Number(
+          (
+            (bodyFatPointsOnly[bodyFatPointsOnly.length - 1].bodyFatPct ?? 0) -
+            (bodyFatPointsOnly[0].bodyFatPct ?? 0)
+          ).toFixed(1),
+        )
+      : null;
 
   const weekKcalPct = Math.min(100, Math.round((heatmap.thisWeekKcal / Math.max(1, profile.weeklyKcalGoal)) * 100));
   const weekDaysPct = Math.min(100, Math.round((heatmap.thisWeekDays / Math.max(1, profile.weeklyDaysGoal)) * 100));
@@ -467,14 +493,15 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
             key={id}
             className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3"
           >
-            <div className="flex items-center justify-between gap-2">
-              <h2 className="text-sm font-semibold text-slate-800">体重变化 × 训练消耗</h2>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h2 className="text-sm font-semibold text-slate-800">体重·体脂 × 训练消耗</h2>
               <div className="inline-flex rounded-lg bg-slate-100 p-0.5 text-[11px]">
                 {(
                   [
                     ['both', '对比'],
-                    ['weight', '只看体重'],
-                    ['kcal', '只看消耗'],
+                    ['weight', '体重'],
+                    ['bodyfat', '体脂'],
+                    ['kcal', '消耗'],
                   ] as const
                 ).map(([m, label]) => (
                   <button
@@ -491,24 +518,51 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
               </div>
             </div>
 
-            {weightDelta !== null && weightChartMode !== 'kcal' && (
-              <p className="rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600 tabular-nums">
-                {weightDelta <= -0.2
-                  ? `🎉 周期轻了 ${Math.abs(weightDelta).toFixed(1)} kg，状态绝佳！`
-                  : weightDelta > 0.2
-                    ? `💪 略涨 ${weightDelta.toFixed(1)} kg 别焦虑，大概率是储水或长肌肉啦`
-                    : '⚖️ 体重稳如老狗，继续保持'}
-              </p>
-            )}
-            {weightPointsOnly.length === 1 && weightChartMode !== 'kcal' && (
-              <p className="rounded-xl bg-emerald-50/70 border border-emerald-200/60 px-3 py-1.5 text-xs text-emerald-700 tabular-nums">
-                📌 已记录 {weightPointsOnly[0].weightKg} kg（再记录 1 天不同日期的体重即可连成变化折线）
-              </p>
-            )}
-            {weightPointsOnly.length === 0 && weightChartMode !== 'kcal' && (
-              <p className="rounded-xl bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500">
-                暂无体重记录，可在首页顶卡点击「体重」或在「我的」保存体重后自动生成绿线
-              </p>
+            {weightChartMode === 'bodyfat' ? (
+              bodyFatDelta !== null ? (
+                <p className="rounded-xl bg-violet-50/70 border border-violet-200/60 px-3 py-1.5 text-xs text-violet-700 tabular-nums">
+                  {bodyFatDelta <= -0.2
+                    ? `🔥 周期体脂率降了 ${Math.abs(bodyFatDelta).toFixed(1)}%，刷脂效果肉眼可见！`
+                    : bodyFatDelta > 0.2
+                      ? `📊 周期体脂率波动 +${bodyFatDelta.toFixed(1)}%，体脂秤受水分影响较大，看长期趋势即可`
+                      : '⚖️ 体脂率保持稳定，继续坚持！'}
+                </p>
+              ) : bodyFatPointsOnly.length === 1 ? (
+                <p className="rounded-xl bg-violet-50/70 border border-violet-200/60 px-3 py-1.5 text-xs text-violet-700 tabular-nums">
+                  📌 已记录体脂率 {bodyFatPointsOnly[0].bodyFatPct}%（再记录 1 天体脂率即可连成变化折线）
+                </p>
+              ) : (
+                <p className="rounded-xl bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500">
+                  暂无体脂率记录，可在首页顶卡点击「体重」同时填写体脂 % 后自动生成紫线
+                </p>
+              )
+            ) : (
+              <>
+                {weightDelta !== null && weightChartMode !== 'kcal' && (
+                  <p className="rounded-xl bg-slate-50 px-3 py-1.5 text-xs text-slate-600 tabular-nums">
+                    {weightDelta <= -0.2
+                      ? `🎉 周期轻了 ${Math.abs(weightDelta).toFixed(1)} kg，状态绝佳！`
+                      : weightDelta > 0.2
+                        ? `💪 略涨 ${weightDelta.toFixed(1)} kg 别焦虑，大概率是储水或长肌肉啦`
+                        : '⚖️ 体重稳如老狗，继续保持'}
+                    {bodyFatDelta !== null && (
+                      <span className="ml-1.5 text-violet-600 font-medium">
+                        · 体脂 {bodyFatDelta > 0 ? `+${bodyFatDelta}` : bodyFatDelta}%
+                      </span>
+                    )}
+                  </p>
+                )}
+                {weightPointsOnly.length === 1 && weightChartMode !== 'kcal' && (
+                  <p className="rounded-xl bg-emerald-50/70 border border-emerald-200/60 px-3 py-1.5 text-xs text-emerald-700 tabular-nums">
+                    📌 已记录 {weightPointsOnly[0].weightKg} kg（再记录 1 天不同日期的体重即可连成变化折线）
+                  </p>
+                )}
+                {weightPointsOnly.length === 0 && weightChartMode !== 'kcal' && (
+                  <p className="rounded-xl bg-slate-50 px-3 py-1.5 text-[11px] text-slate-500">
+                    暂无体重记录，可在首页顶卡点击「体重」或在「我的」保存体重后自动生成绿线
+                  </p>
+                )}
+              </>
             )}
 
             {pinnedWeight && (
@@ -517,26 +571,35 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                   <div className="flex items-center gap-1.5 flex-wrap">
                     <Pin className="w-3 h-3 text-emerald-500 shrink-0" />
                     <span className="font-semibold text-slate-800">{pinnedWeight.date}</span>
-                    {typeof pinnedWeight.weightKg === 'number' && weightChartMode !== 'kcal' && (
-                      <>
-                        <span className="text-slate-300">·</span>
-                        <span>
-                          体重 <b className="text-slate-900">{pinnedWeight.weightKg}</b> kg
-                        </span>
-                        <StockDeltaBadge
-                          delta={pinnedWeight.deltaWeightKg}
-                          unit="kg"
-                          decimals={1}
-                          extraNote={
-                            pinnedWeight.deltaWeightKg !== null && pinnedWeight.deltaWeightKg !== 0
-                              ? `(${pinnedWeight.deltaWeightKg > 0 ? '+' : '-'}${Math.abs(pinnedWeight.deltaWeightKg * 2).toFixed(1)}斤)`
-                              : undefined
-                          }
-                        />
-                      </>
-                    )}
+                    {typeof pinnedWeight.weightKg === 'number' &&
+                      (weightChartMode === 'both' || weightChartMode === 'weight') && (
+                        <>
+                          <span className="text-slate-300">·</span>
+                          <span>
+                            体重 <b className="text-slate-900">{pinnedWeight.weightKg}</b> kg
+                          </span>
+                          <StockDeltaBadge
+                            delta={pinnedWeight.deltaWeightKg}
+                            unit="kg"
+                            decimals={1}
+                            extraNote={
+                              pinnedWeight.deltaWeightKg !== null && pinnedWeight.deltaWeightKg !== 0
+                                ? `(${pinnedWeight.deltaWeightKg > 0 ? '+' : '-'}${Math.abs(pinnedWeight.deltaWeightKg * 2).toFixed(1)}斤)`
+                                : undefined
+                            }
+                          />
+                        </>
+                      )}
                   </div>
-                  {weightChartMode !== 'weight' && (
+                  {typeof pinnedWeight.bodyFatPct === 'number' && weightChartMode !== 'kcal' && (
+                    <div className="flex items-center gap-1.5 pl-4 flex-wrap">
+                      <span>
+                        体脂 <b className="text-violet-700">{pinnedWeight.bodyFatPct}%</b>
+                      </span>
+                      <StockDeltaBadge delta={pinnedWeight.deltaBodyFatPct} unit="%" decimals={1} />
+                    </div>
+                  )}
+                  {(weightChartMode === 'both' || weightChartMode === 'kcal') && (
                     <div className="flex items-center gap-1.5 pl-4 flex-wrap">
                       <span>
                         消耗 <b className="text-slate-900">{pinnedWeight.totalKcal}</b> kcal
@@ -564,15 +627,26 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                   >
                     <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#f1f5f9" />
                     <XAxis dataKey="label" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
-                    {weightChartMode !== 'weight' && (
+                    {(weightChartMode === 'both' || weightChartMode === 'kcal') && (
                       <YAxis yAxisId="kcal" tick={{ fontSize: 10, fill: '#94a3b8' }} tickLine={false} axisLine={false} />
                     )}
-                    {weightChartMode !== 'kcal' && (
+                    {(weightChartMode === 'both' || weightChartMode === 'weight') && (
                       <YAxis
                         yAxisId="wt"
                         orientation={weightChartMode === 'both' ? 'right' : 'left'}
                         domain={['dataMin - 1', 'dataMax + 1']}
                         tick={{ fontSize: 10, fill: '#10b981' }}
+                        tickLine={false}
+                        axisLine={false}
+                      />
+                    )}
+                    {(weightChartMode === 'bodyfat' || (weightChartMode === 'both' && bodyFatPointsOnly.length > 0)) && (
+                      <YAxis
+                        yAxisId="bf"
+                        orientation="left"
+                        hide={weightChartMode === 'both'}
+                        domain={['dataMin - 1.5', 'dataMax + 1.5']}
+                        tick={{ fontSize: 10, fill: '#7c3aed' }}
                         tickLine={false}
                         axisLine={false}
                       />
@@ -586,22 +660,35 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                         if (!pt) return null;
                         return (
                           <div className="rounded-2xl bg-white/92 backdrop-blur-sm border border-slate-200/80 shadow-xs px-2.5 py-1.5 text-[11px] text-slate-700 tabular-nums space-y-0.5 whitespace-nowrap">
-                            {weightChartMode !== 'kcal' && typeof pt.weightKg === 'number' && (
+                            {(weightChartMode === 'both' || weightChartMode === 'weight') &&
+                              typeof pt.weightKg === 'number' && (
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="text-slate-400">{pt.label}</span>
+                                  <span>
+                                    体重 <b className="text-slate-900">{pt.weightKg}kg</b>
+                                  </span>
+                                  <StockDeltaBadge
+                                    delta={pt.deltaWeightKg}
+                                    unit="kg"
+                                    decimals={1}
+                                  />
+                                </div>
+                              )}
+                            {weightChartMode !== 'kcal' && typeof pt.bodyFatPct === 'number' && (
                               <div className="flex items-center justify-between gap-2">
-                                <span className="text-slate-400">{pt.label}</span>
-                                <span>
-                                  体重 <b className="text-slate-900">{pt.weightKg}kg</b>
+                                <span className="text-slate-400">
+                                  {weightChartMode === 'bodyfat' || typeof pt.weightKg !== 'number'
+                                    ? pt.label
+                                    : '体脂'}
                                 </span>
-                                <StockDeltaBadge
-                                  delta={pt.deltaWeightKg}
-                                  unit="kg"
-                                  decimals={1}
-                                />
+                                <b className="text-violet-700">{pt.bodyFatPct}%</b>
+                                <StockDeltaBadge delta={pt.deltaBodyFatPct} unit="%" decimals={1} />
                               </div>
                             )}
-                            {weightChartMode !== 'weight' && (
+                            {(weightChartMode === 'both' || weightChartMode === 'kcal') && (
                               <div className="flex items-center justify-between gap-2">
-                                {(weightChartMode === 'kcal' || typeof pt.weightKg !== 'number') ? (
+                                {weightChartMode === 'kcal' ||
+                                (typeof pt.weightKg !== 'number' && typeof pt.bodyFatPct !== 'number') ? (
                                   <span className="text-slate-400">{pt.label}</span>
                                 ) : (
                                   <span className="text-slate-400">消耗</span>
@@ -614,7 +701,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                         );
                       }}
                     />
-                    {weightChartMode !== 'weight' && (
+                    {(weightChartMode === 'both' || weightChartMode === 'kcal') && (
                       <Bar
                         yAxisId="kcal"
                         dataKey="totalKcal"
@@ -623,7 +710,7 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                         name="消耗 (kcal)"
                       />
                     )}
-                    {weightChartMode !== 'kcal' && (
+                    {(weightChartMode === 'both' || weightChartMode === 'weight') && (
                       <Line
                         yAxisId="wt"
                         type="monotone"
@@ -634,6 +721,20 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
                         dot={{ r: 4.5, fill: '#10b981', stroke: '#fff', strokeWidth: 1.5 }}
                         activeDot={{ r: 6 }}
                         name="体重 (kg)"
+                      />
+                    )}
+                    {(weightChartMode === 'bodyfat' || (weightChartMode === 'both' && bodyFatPointsOnly.length > 0)) && (
+                      <Line
+                        yAxisId="bf"
+                        type="monotone"
+                        dataKey="bodyFatPct"
+                        stroke="#7c3aed"
+                        strokeWidth={weightChartMode === 'bodyfat' ? 2.5 : 2}
+                        strokeDasharray={weightChartMode === 'both' ? '4 3' : undefined}
+                        connectNulls
+                        dot={{ r: 4, fill: '#7c3aed', stroke: '#fff', strokeWidth: 1.5 }}
+                        activeDot={{ r: 5.5 }}
+                        name="体脂率 (%)"
                       />
                     )}
                   </ComposedChart>

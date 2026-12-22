@@ -87,6 +87,7 @@ export interface UserProfile {
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
+  bodyFatPct?: number;
   dailyKcalGoal: number;
   weeklyKcalGoal: number;
   weeklyDaysGoal: number;

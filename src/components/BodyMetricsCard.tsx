@@ -1,9 +1,16 @@
-import { Info, Plus, RotateCw, Sparkles, Trash2, Utensils } from 'lucide-react';
+import { Calculator, Info, Plus, RotateCw, Sparkles, Target, Trash2, Utensils, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 import Body from 'react-muscle-highlighter';
 import { createId, todayDateStr } from '../db/database';
 import type { ActivityLevel, CheatMealLog, DietMode, FitnessGoal, WeightLog } from '../db/types';
-import { evaluateCarbCycleAdvice, formatSavedDuration, getToday112113Slot, recommendCalorieGoals } from '../engine/calorieCalc';
+import {
+  evaluateCarbCycleAdvice,
+  formatSavedDuration,
+  getToday112113Slot,
+  recommendCalorieGoals,
+  simulateTargetWeightPlan,
+} from '../engine/calorieCalc';
 
 interface BodyMetricsCardProps {
   heightCm: number;
@@ -24,6 +31,7 @@ interface BodyMetricsCardProps {
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
+  bodyFatPct?: number;
   dietMode?: DietMode;
   cycleStartDate?: string;
   cheatMeals?: CheatMealLog[];
@@ -105,6 +113,7 @@ export function BodyMetricsCard({
   waistCm,
   neckCm,
   hipCm,
+  bodyFatPct,
   dietMode = 'dual',
   cycleStartDate,
   cheatMeals = [],
@@ -118,8 +127,18 @@ export function BodyMetricsCard({
   const [showCarbCycle, setShowCarbCycle] = useState(false);
   const [showSpeedupInfo, setShowSpeedupInfo] = useState(false);
   const [showCheatMeal, setShowCheatMeal] = useState(false);
+  const [showTargetModal, setShowTargetModal] = useState(false);
   const [cheatKcalInput, setCheatKcalInput] = useState('600');
   const [cheatLabelInput, setCheatLabelInput] = useState('');
+  const [targetWeightInput, setTargetWeightInput] = useState<string>(() => {
+    try {
+      const saved = localStorage.getItem('fitpulse_target_weight_kg');
+      if (saved && Number(saved) >= 35 && Number(saved) <= 200) return saved;
+    } catch {
+      // ignore
+    }
+    return String(Math.max(45, Number((weightKg - 5).toFixed(1))));
+  });
   const [tipIdx, setTipIdx] = useState(0);
   const [noTransition, setNoTransition] = useState(false);
 
@@ -198,7 +217,31 @@ export function BodyMetricsCard({
     waistCm,
     neckCm,
     hipCm,
+    bodyFatPct,
   });
+
+  const parsedTargetWeight = Number(targetWeightInput);
+  const validTargetWeight =
+    Number.isFinite(parsedTargetWeight) && parsedTargetWeight >= 35 && parsedTargetWeight <= 200
+      ? parsedTargetWeight
+      : null;
+
+  const targetSim =
+    validTargetWeight !== null
+      ? simulateTargetWeightPlan({
+          currentWeightKg: weightKg,
+          targetWeightKg: validTargetWeight,
+          currentBodyFatPct: rec.bodyFatPct,
+          heightCm,
+          age,
+          sex,
+          weeklyDaysGoal,
+          activityLevel,
+          dailyDeficitKcal: Math.max(280, rec.dailyDeficitKcal),
+          recentAvgBurnKcal,
+          plannedDailyBurnKcal: Math.round((rec.dailyKcalGoal * weeklyDaysGoal) / 7),
+        })
+      : null;
 
   const carbCycleAdvice = evaluateCarbCycleAdvice({
     weights: weights ?? [],
@@ -261,14 +304,24 @@ export function BodyMetricsCard({
           </span>
         </div>
 
-        <button
-          type="button"
-          onClick={() => setSide((s) => (s === 'front' ? 'back' : 'front'))}
-          className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
-        >
-          <RotateCw className="w-3 h-3" />
-          {side === 'front' ? '背面' : '正面'}
-        </button>
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setShowTargetModal(true)}
+            className="inline-flex items-center gap-1 rounded-full border border-indigo-200 bg-indigo-50 px-2.5 py-1 text-[11px] font-semibold text-indigo-700 hover:bg-indigo-100 active:scale-95 transition-all"
+          >
+            <Target className="w-3 h-3" />
+            目标推演
+          </button>
+          <button
+            type="button"
+            onClick={() => setSide((s) => (s === 'front' ? 'back' : 'front'))}
+            className="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-1 text-[11px] font-medium text-slate-600 hover:bg-slate-100"
+          >
+            <RotateCw className="w-3 h-3" />
+            {side === 'front' ? '背面' : '正面'}
+          </button>
+        </div>
       </div>
 
       {/* Centered Anatomical Body Model + Curved Leader Lines + 8 Callout Pills */}
@@ -339,7 +392,11 @@ export function BodyMetricsCard({
 
         <div className="absolute left-2.5 top-[148px] w-24 rounded-xl bg-white/95 border border-slate-200/90 px-2.5 py-1.5 shadow-xs">
           <p className="text-[10px] text-slate-400">
-            {rec.bodyFatMethod === 'navy' ? '精准体脂' : '估算体脂'}
+            {rec.bodyFatMethod === 'manual'
+              ? '实测体脂'
+              : rec.bodyFatMethod === 'navy'
+                ? '精准体脂'
+                : '估算体脂'}
           </p>
           <p className="text-xs font-bold text-slate-900 tabular-nums">{rec.bodyFatPct} %</p>
         </div>
@@ -953,6 +1010,167 @@ export function BodyMetricsCard({
           </div>
         )}
       </section>
+
+      {/* Target Weight & Body Fat Projection Bottom-Sheet Modal */}
+      {showTargetModal &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <div
+            className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
+            onClick={() => setShowTargetModal(false)}
+          >
+            <div
+              className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl p-5 space-y-3.5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-1.5">
+                  <Calculator className="w-4 h-4 text-indigo-500" />
+                  <h3 className="text-base font-bold text-slate-900">目标体重推演</h3>
+                  <span className="text-[11px] rounded-full bg-indigo-50 text-indigo-700 px-2 py-0.5 font-semibold tabular-nums">
+                    当前 {weightKg}kg · 体脂 {rec.bodyFatPct}%
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setShowTargetModal(false)}
+                  aria-label="关闭"
+                  className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="flex items-center gap-2">
+                <div className="flex-1 flex items-center gap-2 rounded-2xl bg-slate-50 border border-slate-200 px-3 py-2">
+                  <Target className="w-4 h-4 text-emerald-500 shrink-0" />
+                  <input
+                    type="number"
+                    step="0.5"
+                    inputMode="decimal"
+                    value={targetWeightInput}
+                    onChange={(e) => {
+                      const v = e.target.value;
+                      setTargetWeightInput(v);
+                      try {
+                        localStorage.setItem('fitpulse_target_weight_kg', v);
+                      } catch {
+                        // ignore
+                      }
+                    }}
+                    placeholder="输入目标体重"
+                    className="w-full bg-transparent text-sm font-bold text-slate-900 placeholder:text-slate-400 tabular-nums focus:outline-none"
+                  />
+                  <span className="text-xs font-semibold text-slate-400 shrink-0">kg</span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {[-3, -5, -10].map((delta) => {
+                    const preset = Number(Math.max(40, weightKg + delta).toFixed(1));
+                    const active = Number(targetWeightInput) === preset;
+                    return (
+                      <button
+                        key={delta}
+                        type="button"
+                        onClick={() => {
+                          const s = String(preset);
+                          setTargetWeightInput(s);
+                          try {
+                            localStorage.setItem('fitpulse_target_weight_kg', s);
+                          } catch {
+                            // ignore
+                          }
+                        }}
+                        className={`rounded-xl px-2 py-2 text-[11px] font-semibold tabular-nums transition-colors ${
+                          active
+                            ? 'bg-indigo-600 text-white'
+                            : 'bg-slate-100 text-slate-600 hover:bg-slate-200/80'
+                        }`}
+                      >
+                        {delta}kg
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {targetSim ? (
+                <div className="space-y-2.5">
+                  <div className="rounded-2xl bg-gradient-to-br from-indigo-50/90 via-white to-emerald-50/70 border border-indigo-100 p-3.5 flex items-center justify-between gap-3">
+                    <div>
+                      <p className="text-[11px] text-slate-500 font-medium">
+                        {targetSim.mode === 'cut'
+                          ? `预计减重 ${Math.abs(targetSim.weightDiffKg)}kg（${Math.abs(targetSim.weightDiffJin)}斤）`
+                          : targetSim.mode === 'bulk'
+                            ? `预计增重 +${targetSim.weightDiffKg}kg`
+                            : '已达到该目标体重'}
+                      </p>
+                      <p className="text-xl font-black text-slate-900 tabular-nums mt-0.5">
+                        {targetSim.estimatedDays === 0 ? '已达成' : `约 ${targetSim.estimatedDays} 天`}
+                        {targetSim.estimatedDays > 0 && (
+                          <span className="text-xs font-semibold text-emerald-600 ml-1.5">
+                            预计 {targetSim.targetDateLabel}
+                          </span>
+                        )}
+                      </p>
+                    </div>
+                    <div className="text-right shrink-0">
+                      <p className="text-[10px] text-slate-400">预计体脂率</p>
+                      <p className="text-lg font-black text-indigo-600 tabular-nums">
+                        {targetSim.projectedBodyFatPct}%
+                      </p>
+                      <span className="inline-block rounded-full bg-emerald-100/80 text-emerald-700 px-2 py-0.5 text-[10px] font-bold">
+                        {targetSim.bodyFatGrade}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-4 gap-1.5 text-center tabular-nums">
+                    <div className="rounded-xl bg-slate-50 border border-slate-100 py-2 px-1">
+                      <p className="text-[10px] text-slate-400">体脂变化</p>
+                      <p className="text-xs font-bold text-slate-800 mt-0.5">
+                        {targetSim.bodyFatDiffPct > 0 ? `+${targetSim.bodyFatDiffPct}` : targetSim.bodyFatDiffPct}%
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-100 py-2 px-1">
+                      <p className="text-[10px] text-slate-400">目标 BMI</p>
+                      <p className="text-xs font-bold text-slate-800 mt-0.5">
+                        {targetSim.targetBmi} {targetSim.targetBmiLabel}
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-100 py-2 px-1">
+                      <p className="text-[10px] text-slate-400">瘦体重</p>
+                      <p className="text-xs font-bold text-slate-800 mt-0.5">
+                        {targetSim.projectedLeanMassKg}kg
+                      </p>
+                    </div>
+                    <div className="rounded-xl bg-slate-50 border border-slate-100 py-2 px-1">
+                      <p className="text-[10px] text-slate-400">目标 BMR</p>
+                      <p className="text-xs font-bold text-slate-800 mt-0.5">
+                        {targetSim.targetBmr}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-[11px] text-slate-500 bg-slate-50/80 rounded-xl px-3 py-2 tabular-nums">
+                    <span>达标后建议摄入</span>
+                    <span className="font-semibold text-slate-700">
+                      约 {targetSim.targetIntakeKcal} kcal/天 · 蛋白 {targetSim.targetProteinGrams}g
+                    </span>
+                  </div>
+
+                  <p className="text-[10px] text-slate-400 text-center tabular-nums">
+                    {targetSim.assumptionNote}
+                  </p>
+                </div>
+              ) : (
+                <p className="text-xs text-slate-400 text-center py-2">
+                  请输入 35 ~ 200 kg 之间的目标体重进行推演
+                </p>
+              )}
+            </div>
+          </div>,
+          document.body,
+        )}
     </div>
   );
 }

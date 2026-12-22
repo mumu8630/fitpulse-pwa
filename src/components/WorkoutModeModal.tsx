@@ -3,6 +3,7 @@ import {
   BellRing,
   Check,
   Flame,
+  Minimize2,
   Music,
   RotateCcw,
   SkipForward,
@@ -15,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import { deleteCustomRingtone, getCustomRingtone, saveCustomRingtone } from '../db/database';
 import type { CustomExercise, SplitDayPlan, UserProfile } from '../db/types';
 import { buildCheckinSummary, resolvePlanExerciseWeight } from '../engine/planParser';
@@ -187,6 +189,7 @@ export function WorkoutModeModal({
   const [webPushHint, setWebPushHint] = useState<string | null>(null);
   const [customRingtoneName, setCustomRingtoneName] = useState<string | null>(null);
   const [showSoundConfig, setShowSoundConfig] = useState(false);
+  const [minimized, setMinimized] = useState(false);
 
   const [restTotalSec, setRestTotalSec] = useState<number>(60);
   const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
@@ -238,6 +241,7 @@ export function WorkoutModeModal({
       setShowRestConfig(false);
       setLocalRestOverrides({});
       setShowSoundConfig(false);
+      setMinimized(false);
       setSummaryNameDraft('');
       lastTickSecondRef.current = null;
       pendingNextExAfterAlarmRef.current = null;
@@ -628,6 +632,14 @@ export function WorkoutModeModal({
   };
 
   const handleSelectExercise = (exId: string) => {
+    // Keep rest countdown running without interruption when switching exercises
+    if ((phase === 'resting' || phase === 'resting_next') && restEndAtRef.current && restEndAtRef.current > Date.now()) {
+      setActiveExId(exId);
+      if (phase === 'resting_next') {
+        setNextExIdAfterDone(exId);
+      }
+      return;
+    }
     stopAlarmLoop();
     stopBackgroundKeepAlive();
     restEndAtRef.current = null;
@@ -663,19 +675,66 @@ export function WorkoutModeModal({
     onClose();
   };
 
-  return (
+  if (minimized) {
+    const isRestingNow = phase === 'resting' || phase === 'resting_next';
+    const isAlarmingNow = phase === 'alarming';
+    const pillContent = (
+      <button
+        type="button"
+        onClick={() => setMinimized(false)}
+        className={`fixed bottom-[76px] right-4 z-50 rounded-full px-3.5 py-2 shadow-xl border flex items-center gap-2 text-xs font-bold tabular-nums active:scale-95 transition-all ${
+          isAlarmingNow
+            ? 'bg-[#EF5335] text-white border-rose-300/60 animate-bounce'
+            : isRestingNow
+              ? 'bg-slate-900/95 text-amber-300 border-amber-400/40 backdrop-blur-md'
+              : 'bg-slate-900/95 text-[#24C789] border-emerald-400/40 backdrop-blur-md'
+        }`}
+      >
+        <span
+          className={`w-2 h-2 rounded-full ${
+            isAlarmingNow
+              ? 'bg-white animate-ping'
+              : isRestingNow
+                ? 'bg-amber-400 animate-pulse'
+                : 'bg-[#24C789] animate-pulse'
+          }`}
+        />
+        <span>
+          {isAlarmingNow
+            ? '🔔 休息结束 · 点回训练'
+            : isRestingNow
+              ? `休息 ${formatClock(restRemainingSec)}`
+              : `训练中 ${formatClock(elapsedSec)}`}
+        </span>
+      </button>
+    );
+    return typeof document !== 'undefined' ? createPortal(pillContent, document.body) : pillContent;
+  }
+
+  const modalContent = (
     <div className="fixed inset-0 z-50 bg-[#0F1117] text-white flex flex-col justify-between safe-top pb-[env(safe-area-inset-bottom)]">
       {/* Minimal Top Bar */}
       <div>
         <header className="px-5 pt-4 pb-2 flex items-center justify-between">
-          <button
-            type="button"
-            onClick={handleExit}
-            aria-label="退出"
-            className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 flex items-center justify-center text-white/75 active:scale-95 transition-transform"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleExit}
+              aria-label="退出"
+              className="w-9 h-9 rounded-full bg-white/8 hover:bg-white/15 flex items-center justify-center text-white/75 active:scale-95 transition-transform"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMinimized(true)}
+              title="收起到悬浮窗继续计时，可切换趋势/历史等页面"
+              className="h-9 rounded-full bg-white/8 hover:bg-white/15 px-2.5 inline-flex items-center gap-1 text-[11px] font-semibold text-white/80 active:scale-95 transition-transform"
+            >
+              <Minimize2 className="w-3.5 h-3.5 text-[#24C789]" />
+              <span>收起</span>
+            </button>
+          </div>
 
           <span className="text-sm font-semibold text-white/55 tabular-nums tracking-wide">
             {formatClock(elapsedSec)}
@@ -1130,10 +1189,13 @@ export function WorkoutModeModal({
                 <button
                   type="button"
                   onClick={handleCompleteSet}
-                  className="relative w-48 h-48 rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white shadow-[0_0_50px_rgba(36,199,137,0.35)] flex items-center justify-center active:scale-95 transition-transform"
+                  style={{ touchAction: 'manipulation' }}
+                  className="group relative w-60 h-60 rounded-full flex items-center justify-center focus:outline-none select-none cursor-pointer"
                 >
-                  <span className="text-5xl font-extrabold tracking-wider leading-none select-none">
-                    {isOnFinalSet ? '完成' : '休息'}
+                  <span className="w-48 h-48 rounded-full bg-[#24C789] group-hover:bg-[#20b57c] text-white shadow-[0_0_50px_rgba(36,199,137,0.35)] flex items-center justify-center group-active:scale-95 transition-transform">
+                    <span className="text-5xl font-extrabold tracking-wider leading-none select-none">
+                      {isOnFinalSet ? '完成' : '休息'}
+                    </span>
                   </span>
                 </button>
               ) : (
@@ -1400,4 +1462,6 @@ export function WorkoutModeModal({
       </footer>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

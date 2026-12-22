@@ -215,13 +215,14 @@ export function recommendCalorieGoals(input: {
   waistCm?: number;
   neckCm?: number;
   hipCm?: number;
+  bodyFatPct?: number;
 }): {
   bmi: number;
   bmiLabel: '偏瘦' | '标准' | '偏胖' | '偏高';
   bmr: number;
   tdee: number;
   bodyFatPct: number;
-  bodyFatMethod: 'navy' | 'bmi';
+  bodyFatMethod: 'manual' | 'navy' | 'bmi';
   whr?: number;
   leanMassKg: number;
   waterLiters: number;
@@ -274,14 +275,22 @@ export function recommendCalorieGoals(input: {
   const actMult = activity === 'sedentary' ? 1.2 : activity === 'moderate' ? 1.55 : 1.375;
   const tdee = Math.round(bmr * actMult);
 
-  // Body Fat %: US Navy formula when valid circumferences provided, else Deurenberg BMI estimate
+  // Body Fat %: Manual > US Navy formula > Deurenberg BMI estimate
   let bodyFatPct: number;
-  let bodyFatMethod: 'navy' | 'bmi' = 'bmi';
+  let bodyFatMethod: 'manual' | 'navy' | 'bmi' = 'bmi';
   const waist = input.waistCm;
   const neck = input.neckCm;
   const hip = input.hipCm;
 
-  if (input.sex === 'male' && waist && neck && waist > neck + 2) {
+  if (
+    typeof input.bodyFatPct === 'number' &&
+    Number.isFinite(input.bodyFatPct) &&
+    input.bodyFatPct >= 3 &&
+    input.bodyFatPct <= 60
+  ) {
+    bodyFatPct = Number(input.bodyFatPct.toFixed(1));
+    bodyFatMethod = 'manual';
+  } else if (input.sex === 'male' && waist && neck && waist > neck + 2) {
     const raw =
       495 / (1.0324 - 0.19077 * Math.log10(waist - neck) + 0.15456 * Math.log10(h)) - 450;
     bodyFatPct = Number(Math.max(5, Math.min(48, raw)).toFixed(1));
@@ -972,5 +981,170 @@ export function resolveCardioTriad(input: {
     kcalEstimated: !hasKcal,
     supportsDistance,
     note,
+  };
+}
+
+export interface TargetWeightSimulation {
+  mode: 'cut' | 'bulk' | 'same';
+  currentWeightKg: number;
+  targetWeightKg: number;
+  weightDiffKg: number;
+  weightDiffJin: number;
+  estimatedDays: number;
+  targetDateLabel: string;
+  dailyEnergyDeltaKcal: number;
+  totalEnergyKcal: number;
+  currentBodyFatPct: number;
+  projectedBodyFatPct: number;
+  bodyFatDiffPct: number;
+  bodyFatGrade: string;
+  projectedFatKg: number;
+  projectedLeanMassKg: number;
+  targetBmi: number;
+  targetBmiLabel: '偏瘦' | '标准' | '偏胖' | '偏高';
+  targetBmr: number;
+  targetTdee: number;
+  targetIntakeKcal: number;
+  targetProteinGrams: number;
+  assumptionNote: string;
+}
+
+export function simulateTargetWeightPlan(input: {
+  currentWeightKg: number;
+  targetWeightKg: number;
+  currentBodyFatPct: number;
+  heightCm: number;
+  age?: number;
+  sex: 'male' | 'female';
+  weeklyDaysGoal?: number;
+  activityLevel?: ActivityLevel;
+  dailyDeficitKcal: number;
+  recentAvgBurnKcal?: number;
+  plannedDailyBurnKcal?: number;
+}): TargetWeightSimulation {
+  const curW = Math.max(35, Math.min(200, input.currentWeightKg || 70));
+  const tgtW = Math.max(35, Math.min(200, input.targetWeightKg || curW));
+  const h = Math.max(130, Math.min(220, input.heightCm || 175));
+  const age = Math.max(15, Math.min(80, input.age ?? 28));
+  const daysPerWeek = Math.max(1, Math.min(7, input.weeklyDaysGoal ?? 4));
+  const activity: ActivityLevel = input.activityLevel ?? 'light';
+  const curBf = Math.max(4, Math.min(55, input.currentBodyFatPct));
+  const hm = h / 100;
+
+  const weightDiffKg = Number((tgtW - curW).toFixed(1));
+  const weightDiffJin = Number((weightDiffKg * 2).toFixed(1));
+  const mode: 'cut' | 'bulk' | 'same' =
+    Math.abs(weightDiffKg) < 0.1 ? 'same' : weightDiffKg < 0 ? 'cut' : 'bulk';
+
+  const curFatKg = curW * (curBf / 100);
+  const minHealthyBf = input.sex === 'male' ? 6 : 13;
+  let projectedFatKg = curFatKg;
+  if (mode === 'cut') {
+    // With >=3 strength sessions/wk, ~82% of weight lost comes from fat mass
+    const fatLossShare = daysPerWeek >= 3 ? 0.82 : 0.72;
+    projectedFatKg = Math.max(
+      tgtW * (minHealthyBf / 100),
+      curFatKg - Math.abs(weightDiffKg) * fatLossShare,
+    );
+  } else if (mode === 'bulk') {
+    // Lean bulk with resistance training: ~45% fat / ~55% lean
+    const fatGainShare = daysPerWeek >= 3 ? 0.45 : 0.6;
+    projectedFatKg = Math.min(tgtW * 0.55, curFatKg + Math.abs(weightDiffKg) * fatGainShare);
+  }
+
+  const projectedBodyFatPct = Number(((projectedFatKg / tgtW) * 100).toFixed(1));
+  const bodyFatDiffPct = Number((projectedBodyFatPct - curBf).toFixed(1));
+  const projectedLeanMassKg = Number((tgtW - projectedFatKg).toFixed(1));
+
+  const bodyFatGrade =
+    input.sex === 'male'
+      ? projectedBodyFatPct < 12
+        ? '清晰腹肌'
+        : projectedBodyFatPct < 16
+          ? '运动精干'
+          : projectedBodyFatPct < 21
+            ? '健康标准'
+            : '偏高待刷脂'
+      : projectedBodyFatPct < 19
+        ? '紧致马甲线'
+        : projectedBodyFatPct < 24
+          ? '运动纤细'
+          : projectedBodyFatPct < 29
+            ? '健康标准'
+            : '偏高待刷脂';
+
+  const targetBmi = Number((tgtW / (hm * hm)).toFixed(1));
+  const targetBmiLabel: '偏瘦' | '标准' | '偏胖' | '偏高' =
+    targetBmi < 18.5 ? '偏瘦' : targetBmi < 24 ? '标准' : targetBmi < 28 ? '偏胖' : '偏高';
+
+  const targetBmr = Math.round(10 * tgtW + 6.25 * h - 5 * age + (input.sex === 'male' ? 5 : -161));
+  const actMult = activity === 'sedentary' ? 1.2 : activity === 'moderate' ? 1.55 : 1.375;
+  const targetTdee = Math.round(targetBmr * actMult);
+
+  const avgWorkoutBurn =
+    typeof input.recentAvgBurnKcal === 'number' && input.recentAvgBurnKcal > 0
+      ? Math.round(input.recentAvgBurnKcal)
+      : Math.round(input.plannedDailyBurnKcal ?? 260);
+
+  // Account for slight metabolic adaptation toward target weight (~92% of current deficit)
+  const rawDailyDelta =
+    mode === 'cut'
+      ? Math.max(250, Math.round(Math.max(300, input.dailyDeficitKcal) * 0.92))
+      : mode === 'bulk'
+        ? 280
+        : 0;
+
+  const totalEnergyKcal = Math.round(Math.abs(weightDiffKg) * 7700);
+  const estimatedDays =
+    mode === 'same' ? 0 : Math.max(1, Math.ceil(totalEnergyKcal / Math.max(150, rawDailyDelta)));
+
+  const dt = new Date();
+  dt.setDate(dt.getDate() + estimatedDays);
+  const targetDateLabel =
+    estimatedDays === 0
+      ? '已达成'
+      : dt.getFullYear() !== new Date().getFullYear()
+        ? `${dt.getFullYear()}年${dt.getMonth() + 1}月${dt.getDate()}日`
+        : `${dt.getMonth() + 1}月${dt.getDate()}日`;
+
+  const targetEffectiveTdee = Math.round(targetTdee + avgWorkoutBurn * 0.5);
+  const targetIntakeKcal =
+    mode === 'cut'
+      ? Math.max(Math.round(targetBmr * 0.92), Math.round((targetEffectiveTdee - 420) / 10) * 10)
+      : mode === 'bulk'
+        ? Math.round((targetEffectiveTdee + 250) / 10) * 10
+        : Math.round(targetEffectiveTdee / 10) * 10;
+  const targetProteinGrams = Math.round(projectedLeanMassKg * (mode === 'bulk' ? 2.3 : 2.1));
+
+  const assumptionNote =
+    mode === 'cut'
+      ? `按每周 ${daysPerWeek} 练 · 综合日均缺口约 ${rawDailyDelta} kcal（含代谢微调）推算`
+      : mode === 'bulk'
+        ? `按每周 ${daysPerWeek} 练 · 干净增肌盈余约 +${rawDailyDelta} kcal/天 推算`
+        : '目标体重与当前体重一致，保持当前训练节奏即可';
+
+  return {
+    mode,
+    currentWeightKg: Number(curW.toFixed(1)),
+    targetWeightKg: Number(tgtW.toFixed(1)),
+    weightDiffKg,
+    weightDiffJin,
+    estimatedDays,
+    targetDateLabel,
+    dailyEnergyDeltaKcal: rawDailyDelta,
+    totalEnergyKcal,
+    currentBodyFatPct: curBf,
+    projectedBodyFatPct,
+    bodyFatDiffPct,
+    bodyFatGrade,
+    projectedFatKg: Number(projectedFatKg.toFixed(1)),
+    projectedLeanMassKg,
+    targetBmi,
+    targetBmiLabel,
+    targetBmr,
+    targetTdee,
+    targetIntakeKcal,
+    targetProteinGrams,
+    assumptionNote,
   };
 }

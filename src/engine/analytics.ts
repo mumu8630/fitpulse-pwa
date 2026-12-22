@@ -257,7 +257,7 @@ export function buildWeightCalorieSeries(
   workouts: WorkoutLog[],
   weights: WeightLog[],
   range: TimeRange,
-): Array<{ date: string; label: string; weightKg?: number; totalKcal: number }> {
+): Array<{ date: string; label: string; weightKg?: number; bodyFatPct?: number; totalKcal: number }> {
   const today = todayDateStr();
   const allDates = [...workouts.map((w) => w.date), ...weights.map((w) => w.date)];
   const startDate = getStartDateForRange(range, allDates);
@@ -269,22 +269,26 @@ export function buildWeightCalorieSeries(
     }
   }
 
-  const weightMap = new Map<string, number>();
+  const weightMap = new Map<string, WeightLog>();
   for (const wt of weights) {
     if (wt.date >= startDate && wt.date <= today) {
-      weightMap.set(wt.date, wt.weightKg);
+      weightMap.set(wt.date, wt);
     }
   }
 
   const mergedDates = new Set<string>([...kcalMap.keys(), ...weightMap.keys()]);
   return [...mergedDates]
     .sort()
-    .map((date) => ({
-      date,
-      label: date.slice(5),
-      weightKg: weightMap.get(date),
-      totalKcal: kcalMap.get(date) ?? 0,
-    }));
+    .map((date) => {
+      const wt = weightMap.get(date);
+      return {
+        date,
+        label: date.slice(5),
+        weightKg: wt?.weightKg,
+        bodyFatPct: wt?.bodyFatPct,
+        totalKcal: kcalMap.get(date) ?? 0,
+      };
+    });
 }
 
 export interface DurationTrendPoint {

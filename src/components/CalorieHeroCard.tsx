@@ -230,6 +230,24 @@ export function CalorieHeroCard({
   const [showDatePicker, setShowDatePicker] = useState(false);
   const [showWeightBox, setShowWeightBox] = useState(false);
   const [weightInput, setWeightInput] = useState(String(todayWeight?.weightKg ?? profile.weightKg));
+  const [bodyFatInput, setBodyFatInput] = useState(
+    todayWeight?.bodyFatPct != null
+      ? String(todayWeight.bodyFatPct)
+      : profile.bodyFatPct != null
+        ? String(profile.bodyFatPct)
+        : '',
+  );
+
+  useEffect(() => {
+    setWeightInput(String(todayWeight?.weightKg ?? profile.weightKg));
+    setBodyFatInput(
+      todayWeight?.bodyFatPct != null
+        ? String(todayWeight.bodyFatPct)
+        : profile.bodyFatPct != null
+          ? String(profile.bodyFatPct)
+          : '',
+    );
+  }, [date, todayWeight?.weightKg, todayWeight?.bodyFatPct, profile.weightKg, profile.bodyFatPct]);
 
   const targetKcal = todayTotal;
   const tier = getRankTier(targetKcal);
@@ -529,34 +547,113 @@ export function CalorieHeroCard({
         {briefText}
       </div>
 
-      {/* Inline Weight Drawer */}
+      {/* Mobile-Friendly Weight & Body Fat Stepper Drawer */}
       {showWeightBox && (
-        <div className="relative mt-3 pt-3 border-t border-white/15 flex items-center gap-2">
-          <input
-            type="number"
-            step="0.1"
-            inputMode="decimal"
-            value={weightInput}
-            onChange={(e) => setWeightInput(e.target.value)}
-            placeholder="体重 kg"
-            className="flex-1 rounded-xl bg-white/15 border border-white/20 px-3 py-2 text-sm text-white placeholder:text-white/50 focus:outline-none"
-          />
+        <div className="relative mt-3 rounded-2xl bg-black/25 backdrop-blur-sm border border-white/15 p-3 space-y-2.5">
+          {/* Row 1: Weight */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-white/85 shrink-0 w-16">体重 (kg)</span>
+            <div className="flex items-center gap-1.5 flex-1 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  const base = Number(weightInput) || profile.weightKg;
+                  setWeightInput(Math.max(25, base - 0.1).toFixed(1));
+                }}
+                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold active:scale-95 transition-transform shrink-0 tabular-nums"
+              >
+                -0.1
+              </button>
+              <input
+                type="number"
+                step="0.1"
+                inputMode="decimal"
+                value={weightInput}
+                onChange={(e) => setWeightInput(e.target.value)}
+                placeholder="70.0"
+                className="w-20 rounded-xl bg-white/15 border border-white/25 py-1.5 text-center text-base font-extrabold text-white placeholder:text-white/40 focus:bg-white/20 focus:outline-none tabular-nums"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const base = Number(weightInput) || profile.weightKg;
+                  setWeightInput(Math.min(250, base + 0.1).toFixed(1));
+                }}
+                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold active:scale-95 transition-transform shrink-0 tabular-nums"
+              >
+                +0.1
+              </button>
+            </div>
+          </div>
+
+          {/* Row 2: Body Fat % */}
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-white/85 shrink-0 w-16">
+              体脂 (%)
+            </span>
+            <div className="flex items-center gap-1.5 flex-1 justify-end">
+              <button
+                type="button"
+                onClick={() => {
+                  const base =
+                    bodyFatInput.trim() !== '' && Number.isFinite(Number(bodyFatInput))
+                      ? Number(bodyFatInput)
+                      : profile.bodyFatPct ?? 20.0;
+                  setBodyFatInput(Math.max(3, base - 0.1).toFixed(1));
+                }}
+                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold active:scale-95 transition-transform shrink-0 tabular-nums"
+              >
+                -0.1
+              </button>
+              <input
+                type="number"
+                step="0.1"
+                inputMode="decimal"
+                value={bodyFatInput}
+                onChange={(e) => setBodyFatInput(e.target.value)}
+                placeholder="选填"
+                className="w-20 rounded-xl bg-white/15 border border-white/25 py-1.5 text-center text-base font-extrabold text-white placeholder:text-white/40 focus:bg-white/20 focus:outline-none tabular-nums"
+              />
+              <button
+                type="button"
+                onClick={() => {
+                  const base =
+                    bodyFatInput.trim() !== '' && Number.isFinite(Number(bodyFatInput))
+                      ? Number(bodyFatInput)
+                      : profile.bodyFatPct ?? 20.0;
+                  setBodyFatInput(Math.min(60, base + 0.1).toFixed(1));
+                }}
+                className="w-9 h-9 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-bold active:scale-95 transition-transform shrink-0 tabular-nums"
+              >
+                +0.1
+              </button>
+            </div>
+          </div>
+
+          {/* Row 3: Full-Width Save Button */}
           <button
             type="button"
             onClick={async () => {
               const val = Number(weightInput);
               if (!Number.isFinite(val) || val < 25 || val > 250) return;
+              const bfRaw = bodyFatInput.trim();
+              const bfVal = bfRaw !== '' ? Number(bfRaw) : undefined;
+              const validBf =
+                bfVal !== undefined && Number.isFinite(bfVal) && bfVal >= 3 && bfVal <= 60
+                  ? Number(bfVal.toFixed(1))
+                  : undefined;
               await onSaveWeight({
                 date,
                 weightKg: Number(val.toFixed(1)),
+                ...(validBf !== undefined ? { bodyFatPct: validBf } : {}),
                 source: 'manual',
                 updatedAt: Date.now(),
               });
               setShowWeightBox(false);
             }}
-            className="rounded-xl bg-emerald-400 text-slate-950 font-semibold px-4 py-2 text-sm"
+            className="w-full rounded-xl bg-emerald-400 hover:bg-emerald-300 text-slate-950 font-bold py-2.5 text-sm active:scale-[0.98] transition-all"
           >
-            保存体重
+            保存今日体征
           </button>
         </div>
       )}
