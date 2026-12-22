@@ -26,6 +26,7 @@ import {
   playCountdownTick,
   playWorkoutCompleteFanfare,
   previewWorkoutSound,
+  releaseAllAudioSessions,
   releaseWakeLock,
   setCustomRingtoneBlob,
   speakCoachCountdownHint,
@@ -81,7 +82,7 @@ const REST_SECONDS_KEY = 'fitpulse_rest_seconds_v1';
 const SOUND_ENABLED_KEY = 'fitpulse_workout_sound_v1';
 const SOUND_ID_KEY = 'fitpulse_workout_sound_id_v2';
 const TICKS_ENABLED_KEY = 'fitpulse_workout_ticks_v1';
-const BG_KEEPALIVE_KEY = 'fitpulse_workout_bg_keepalive_v1';
+const BG_KEEPALIVE_KEY = 'fitpulse_workout_bg_keepalive_v2';
 const COACH_VOICE_KEY = 'fitpulse_workout_coach_v1';
 const REST_PRESETS = [60, 90, 120];
 
@@ -128,12 +129,10 @@ function loadSavedTicksEnabled(): boolean {
 
 function loadSavedBgKeepAlive(): boolean {
   try {
-    const raw = localStorage.getItem(BG_KEEPALIVE_KEY);
-    if (raw === 'false') return false;
+    return localStorage.getItem(BG_KEEPALIVE_KEY) === 'true';
   } catch {
-    // ignore
+    return false;
   }
-  return true;
 }
 
 function loadSavedCoachVoice(): boolean {
@@ -265,16 +264,27 @@ export function WorkoutModeModal({
 
   useEffect(() => {
     if (!open) {
-      stopAlarmLoop();
-      stopBackgroundKeepAlive();
+      releaseAllAudioSessions();
       void cancelRestPush();
     }
     return () => {
-      stopAlarmLoop();
-      stopBackgroundKeepAlive();
+      releaseAllAudioSessions();
       void cancelRestPush();
     };
   }, [open]);
+
+  // Release iOS AVAudioSession immediately when backgrounded unless silent keep-alive is explicitly enabled during rest
+  useEffect(() => {
+    const onVisibilityRelease = () => {
+      if (document.visibilityState !== 'hidden') return;
+      const isActiveRest = phase === 'resting' || phase === 'resting_next' || phase === 'alarming';
+      if (!open || !bgKeepAliveRef.current || !isActiveRest) {
+        releaseAllAudioSessions();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibilityRelease);
+    return () => document.removeEventListener('visibilitychange', onVisibilityRelease);
+  }, [open, phase]);
 
   // Live total workout elapsed timer (training + rest)
   useEffect(() => {

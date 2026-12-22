@@ -425,19 +425,47 @@ export function startBackgroundKeepAlive(title: string, artist: string): void {
   }
 }
 
-export function stopBackgroundKeepAlive(): void {
-  const el = getKeepAliveAudioEl();
-  if (el) {
-    try {
-      el.pause();
-      el.currentTime = 0;
-    } catch {
-      // ignore
+function releaseAudioEl(el: HTMLAudioElement | null): void {
+  if (!el) return;
+  try {
+    el.loop = false;
+    el.pause();
+    el.removeAttribute('src');
+    el.load();
+  } catch {
+    // ignore
+  }
+}
+
+export function releaseAllAudioSessions(): void {
+  stopAlarmLoop();
+  releaseAudioEl(keepAliveAudioEl);
+  releaseAudioEl(alarmAudioEl);
+  releaseAudioEl(tickAudioEl);
+  releaseAudioEl(coachAudioEl);
+  try {
+    if (sharedAudioCtx && sharedAudioCtx.state === 'running') {
+      void sharedAudioCtx.suspend();
     }
+  } catch {
+    // ignore
   }
   try {
     if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
       navigator.mediaSession.playbackState = 'none';
+      navigator.mediaSession.metadata = null;
+    }
+  } catch {
+    // ignore
+  }
+}
+
+export function stopBackgroundKeepAlive(): void {
+  releaseAudioEl(keepAliveAudioEl);
+  try {
+    if (typeof navigator !== 'undefined' && 'mediaSession' in navigator) {
+      navigator.mediaSession.playbackState = 'none';
+      navigator.mediaSession.metadata = null;
     }
   } catch {
     // ignore
