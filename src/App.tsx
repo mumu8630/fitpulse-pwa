@@ -330,7 +330,20 @@ export function App() {
                 }}
               />
             </div>
-            {tab === 'trends' && <TrendsPage profile={profile} workouts={workouts} weights={weights} />}
+            {tab === 'trends' && (
+              <TrendsPage
+                profile={profile}
+                plan={plan}
+                workouts={workouts}
+                weights={weights}
+                onSavePlan={async (nextPlan) => {
+                  await savePlan(nextPlan);
+                  await refreshAll();
+                  showToast('请假备注已保存');
+                  scheduleAutoCloudSync();
+                }}
+              />
+            )}
             {tab === 'history' && (
               <HistoryPage
                 workouts={workouts}

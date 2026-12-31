@@ -25,9 +25,11 @@ import {
   XAxis,
   YAxis,
 } from 'recharts';
-import type { UserProfile, WeightLog, WorkoutLog } from '../db/types';
+import type { UserProfile, WeightLog, WorkoutLog, WorkoutPlan } from '../db/types';
 import { PeriodSummaryView } from '../components/PeriodSummaryView';
 import { formatBurnSpeedup, recommendCalorieGoals } from '../engine/calorieCalc';
+import { todayDateStr } from '../db/database';
+import { withPostponedReason } from '../engine/planParser';
 import {
   buildCalorieTrend,
   buildCardioMileageTrend,
@@ -42,9 +44,14 @@ import {
 
 interface TrendsPageProps {
   profile: UserProfile;
+  plan?: WorkoutPlan;
   workouts: WorkoutLog[];
   weights: WeightLog[];
+  onSavePlan?: (plan: WorkoutPlan) => Promise<void>;
 }
+
+const LEAVE_REASON_PRESETS = ['加班太晚', '聚餐应酬', '身体不适', '出差外出', '肌肉太酸'];
+const WEEKDAY_LABELS = ['一', '二', '三', '四', '五', '六', '日'];
 
 type TrendCardId = 'calories' | 'heatmap' | 'duration' | 'cardio' | 'weight';
 
@@ -210,7 +217,7 @@ type EnrichedWeightPoint = {
   deltaKcal: number | null;
 };
 
-export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
+export function TrendsPage({ profile, plan, workouts, weights, onSavePlan }: TrendsPageProps) {
   const [activeTab, setActiveTab] = useState<'trends' | 'summary'>('trends');
   const [range, setRange] = useState<TimeRange>('30d');
 
@@ -225,6 +232,8 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
 
   const [pinnedCalorie, setPinnedCalorie] = useState<EnrichedCaloriePoint | null>(null);
   const [pinnedHeatmap, setPinnedHeatmap] = useState<HeatmapCell | null>(null);
+  const [leaveReasonDraft, setLeaveReasonDraft] = useState('');
+  const [editingLeaveReason, setEditingLeaveReason] = useState(false);
   const [pinnedDuration, setPinnedDuration] = useState<EnrichedDurationPoint | null>(null);
 
   const refDailyDeficit = useMemo(
@@ -264,6 +273,96 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
   const durationTrend = useMemo(() => buildDurationTrend(workouts, range), [workouts, range]);
   const cardioMileage = useMemo(() => buildCardioMileageTrend(workouts, range), [workouts, range]);
   const weightSeries = useMemo(() => buildWeightCalorieSeries(workouts, weights, range), [workouts, weights, range]);
+
+  const postponedSet = useMemo(
+    () => new Set(plan?.schedule?.postponedDates ?? []),
+    [plan?.schedule?.postponedDates],
+  );
+  const postponedReasons = useMemo(
+    () => plan?.schedule?.postponedReasons ?? {},
+    [plan?.schedule?.postponedReasons],
+  );
+
+  const kcalByDate = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const w of workouts) {
+      m.set(w.date, (m.get(w.date) ?? 0) + w.totalKcal);
+    }
+    return m;
+  }, [workouts]);
+
+  const thisWeekAttendance = useMemo(() => {
+    const todayStr = todayDateStr();
+    const now = new Date();
+    const jsDay = now.getDay(); // 0=Sun..6=Sat
+    const diffToMon = jsDay === 0 ? -6 : 1 - jsDay;
+    const monday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + diffToMon);
+    const days = Array.from({ length: 7 }).map((_, idx) => {
+      const d = new Date(monday.getFullYear(), monday.getMonth(), monday.getDate() + idx);
+      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      const kcal = kcalByDate.get(dateStr) ?? 0;
+      const isPostponed = postponedSet.has(dateStr);
+      const reason = postponedReasons[dateStr] ?? '';
+      const isFuture = dateStr > todayStr;
+      const isToday = dateStr === todayStr;
+      const status: 'trained' | 'leave' | 'absent' | 'rest' | 'future' =
+        kcal > 0
+          ? 'trained'
+          : isPostponed
+            ? reason
+              ? 'leave'
+              : 'absent'
+            : isFuture
+              ? 'future'
+              : 'rest';
+      return {
+        date: dateStr,
+        dayNum: d.getDate(),
+        weekday: WEEKDAY_LABELS[idx],
+        kcal,
+        isPostponed,
+        reason,
+        isToday,
+        status,
+      };
+    });
+    const trainedCount = days.filter((d) => d.status === 'trained').length;
+    const leaveCount = days.filter((d) => d.status === 'leave').length;
+    const absentCount = days.filter((d) => d.status === 'absent').length;
+    const isFullAttendance =
+      trainedCount >= profile.weeklyDaysGoal && leaveCount === 0 && absentCount === 0;
+    return { days, trainedCount, leaveCount, absentCount, isFullAttendance };
+  }, [kcalByDate, postponedSet, postponedReasons, profile.weeklyDaysGoal]);
+
+  const selectAttendanceDate = (dateStr: string, kcal: number) => {
+    setPinnedHeatmap({
+      date: dateStr,
+      kcal,
+      level: kcal === 0 ? 0 : kcal < 180 ? 1 : kcal < 350 ? 2 : kcal < 520 ? 3 : 4,
+    });
+    const isPostponed = postponedSet.has(dateStr);
+    const existing = postponedReasons[dateStr] ?? '';
+    setLeaveReasonDraft(existing);
+    setEditingLeaveReason(isPostponed && !existing);
+  };
+
+  const handleSaveAttendanceReason = async (targetDate: string, reason: string) => {
+    if (!plan || !onSavePlan || !postponedSet.has(targetDate)) return;
+    const baseSchedule = {
+      startDate: plan.schedule?.startDate || todayDateStr(),
+      trainDays: plan.schedule?.trainDays ?? 3,
+      restDays: plan.schedule?.restDays ?? 1,
+      postponedDates: plan.schedule?.postponedDates,
+      postponedReasons: plan.schedule?.postponedReasons,
+    };
+    const nextSchedule = withPostponedReason(baseSchedule, targetDate, reason);
+    await onSavePlan({
+      ...plan,
+      schedule: nextSchedule,
+      updatedAt: Date.now(),
+    });
+    setEditingLeaveReason(false);
+  };
 
   const enrichedCaloriePoints = useMemo<EnrichedCaloriePoint[]>(() => {
     let prevActiveKcal: number | null = null;
@@ -753,48 +852,228 @@ export function TrendsPage({ profile, workouts, weights }: TrendsPageProps) {
             key={id}
             className="rounded-3xl bg-white border border-slate-200/80 p-4 shadow-xs space-y-3"
           >
-            <div className="flex items-center justify-between">
-              <h2 className="text-sm font-semibold text-slate-800">近 12 周打卡热力图</h2>
-              <span className="text-xs text-emerald-600 font-semibold tabular-nums">
-                本周 {heatmap.thisWeekDays}/{profile.weeklyDaysGoal} 天
-              </span>
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <h2 className="text-sm font-semibold text-slate-800">全勤看板 & 近 12 周热力图</h2>
+              {thisWeekAttendance.isFullAttendance ? (
+                <span className="inline-flex items-center gap-1 rounded-full bg-emerald-50 border border-emerald-200 text-emerald-700 px-2.5 py-0.5 text-[11px] font-bold">
+                  🏆 本周全勤
+                </span>
+              ) : thisWeekAttendance.absentCount > 0 || thisWeekAttendance.leaveCount > 0 ? (
+                <div className="inline-flex items-center gap-1.5 text-[11px] font-semibold tabular-nums">
+                  {thisWeekAttendance.absentCount > 0 && (
+                    <span className="rounded-full bg-rose-50 border border-rose-200 text-rose-700 px-2 py-0.5">
+                      缺勤 {thisWeekAttendance.absentCount}天
+                    </span>
+                  )}
+                  {thisWeekAttendance.leaveCount > 0 && (
+                    <span className="rounded-full bg-amber-50 border border-amber-200 text-amber-700 px-2 py-0.5">
+                      请假 {thisWeekAttendance.leaveCount}天
+                    </span>
+                  )}
+                </div>
+              ) : (
+                <span className="text-xs text-emerald-600 font-semibold tabular-nums">
+                  本周 {heatmap.thisWeekDays}/{profile.weeklyDaysGoal} 天
+                </span>
+              )}
+            </div>
+
+            {/* Weekly 7-Day Attendance Strip */}
+            <div className="grid grid-cols-7 gap-1.5">
+              {thisWeekAttendance.days.map((d) => {
+                const isSelected = pinnedHeatmap?.date === d.date;
+                const boxCls =
+                  d.status === 'trained'
+                    ? 'bg-emerald-500 text-white border-emerald-500'
+                    : d.status === 'leave'
+                      ? 'bg-amber-100 text-amber-800 border-amber-300'
+                      : d.status === 'absent'
+                        ? 'bg-rose-100 text-rose-700 border-rose-300'
+                        : d.isToday
+                          ? 'bg-indigo-50 text-indigo-700 border-indigo-200'
+                          : 'bg-slate-50 text-slate-400 border-slate-100';
+                return (
+                  <button
+                    key={d.date}
+                    type="button"
+                    onClick={() => selectAttendanceDate(d.date, d.kcal)}
+                    className={`relative rounded-xl border py-1.5 flex flex-col items-center justify-center gap-0.5 transition-all active:scale-95 ${boxCls} ${
+                      isSelected ? 'ring-2 ring-slate-900 ring-offset-1' : ''
+                    }`}
+                  >
+                    <span className="text-[10px] opacity-80">周{d.weekday}</span>
+                    <span className="text-xs font-bold tabular-nums">{d.dayNum}</span>
+                    <span className="text-[9px] leading-none font-medium">
+                      {d.status === 'trained'
+                        ? '正常'
+                        : d.status === 'leave'
+                          ? '请假'
+                          : d.status === 'absent'
+                            ? '缺勤'
+                            : d.isToday
+                              ? '今天'
+                              : d.status === 'future'
+                                ? '·'
+                                : '休'}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
 
             {pinnedHeatmap && (
-              <div className="flex items-center justify-between rounded-xl bg-slate-900 text-white px-3 py-1.5 text-xs tabular-nums">
-                <span className="flex items-center gap-1.5">
-                  <Pin className="w-3 h-3 text-emerald-400" />
-                  {pinnedHeatmap.date} · 消耗 <b>{pinnedHeatmap.kcal}</b> kcal
-                </span>
-                <button type="button" onClick={() => setPinnedHeatmap(null)} className="text-slate-400 hover:text-white">
-                  <X className="w-3.5 h-3.5" />
-                </button>
+              <div className="rounded-2xl bg-slate-50 border border-slate-200/80 text-slate-700 p-3 text-xs space-y-2 tabular-nums">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 flex-wrap">
+                    <Pin className="w-3 h-3 text-emerald-500 shrink-0" />
+                    <span className="font-semibold text-slate-900">{pinnedHeatmap.date}</span>
+                    {pinnedHeatmap.kcal > 0 ? (
+                      <span>
+                        · 已打卡 <b>{pinnedHeatmap.kcal}</b> kcal
+                      </span>
+                    ) : postponedSet.has(pinnedHeatmap.date) ? (
+                      postponedReasons[pinnedHeatmap.date] ? (
+                        <span className="text-amber-700 font-semibold">
+                          · 请假（{postponedReasons[pinnedHeatmap.date]}）
+                        </span>
+                      ) : (
+                        <span className="text-rose-600 font-semibold">· 缺勤（未写请假原因）</span>
+                      )
+                    ) : (
+                      <span className="text-slate-500">· 休息 / 未打卡</span>
+                    )}
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    {postponedSet.has(pinnedHeatmap.date) &&
+                      plan &&
+                      onSavePlan &&
+                      !editingLeaveReason && (
+                        <button
+                          type="button"
+                          onClick={() => setEditingLeaveReason(true)}
+                          className="text-[11px] font-semibold text-amber-700 hover:text-amber-900"
+                        >
+                          {postponedReasons[pinnedHeatmap.date] ? '修改' : '写备注'}
+                        </button>
+                      )}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setPinnedHeatmap(null);
+                        setEditingLeaveReason(false);
+                      }}
+                      className="text-slate-400 hover:text-slate-600"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+
+                {postponedSet.has(pinnedHeatmap.date) &&
+                  plan &&
+                  onSavePlan &&
+                  editingLeaveReason && (
+                  <div className="space-y-1.5 pt-1 border-t border-slate-200/70">
+                    <div className="flex items-center gap-1 flex-wrap">
+                      {LEAVE_REASON_PRESETS.map((tag) => {
+                        const active = leaveReasonDraft.trim() === tag;
+                        return (
+                          <button
+                            key={tag}
+                            type="button"
+                            onClick={() => {
+                              setLeaveReasonDraft(tag);
+                              void handleSaveAttendanceReason(pinnedHeatmap.date, tag);
+                            }}
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-medium border transition-colors ${
+                              active
+                                ? 'bg-amber-500 text-white border-amber-500'
+                                : 'bg-white text-slate-600 border-slate-200 hover:bg-amber-50'
+                            }`}
+                          >
+                            {tag}
+                          </button>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        type="text"
+                        maxLength={40}
+                        value={leaveReasonDraft}
+                        onChange={(e) => setLeaveReasonDraft(e.target.value)}
+                        placeholder="备注未锻炼原因（如：加班/出差/聚餐）"
+                        className="flex-1 min-w-0 rounded-xl border border-slate-200 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void handleSaveAttendanceReason(pinnedHeatmap.date, leaveReasonDraft)
+                        }
+                        className="shrink-0 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-xs font-semibold"
+                      >
+                        保存备注
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
             )}
 
             <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-1">
               {heatmap.cells.map((cell) => {
+                const isPostponed = postponedSet.has(cell.date);
+                const hasReason = Boolean(postponedReasons[cell.date]);
                 const bg =
-                  cell.level === 0
-                    ? 'bg-slate-100'
-                    : cell.level === 1
+                  cell.level > 0
+                    ? cell.level === 1
                       ? 'bg-emerald-200'
                       : cell.level === 2
                         ? 'bg-emerald-300'
                         : cell.level === 3
                           ? 'bg-emerald-500'
-                          : 'bg-emerald-700';
+                          : 'bg-emerald-700'
+                    : isPostponed
+                      ? hasReason
+                        ? 'bg-amber-400'
+                        : 'bg-rose-400'
+                      : 'bg-slate-100';
                 const isPinned = pinnedHeatmap?.date === cell.date;
                 return (
                   <button
                     key={cell.date}
                     type="button"
-                    onClick={() => setPinnedHeatmap(cell)}
-                    title={`${cell.date}: ${cell.kcal} kcal`}
+                    onClick={() => selectAttendanceDate(cell.date, cell.kcal)}
+                    title={
+                      isPostponed
+                        ? hasReason
+                          ? `${cell.date}: 请假（${postponedReasons[cell.date]}）`
+                          : `${cell.date}: 缺勤（未写原因）`
+                        : `${cell.date}: ${cell.kcal} kcal`
+                    }
                     className={`w-3.5 h-3.5 rounded-[4px] ${bg} ${isPinned ? 'ring-2 ring-slate-900' : ''}`}
                   />
                 );
               })}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 text-[10px] text-slate-400">
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-[3px] bg-emerald-500" />
+                正常
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-[3px] bg-amber-400" />
+                请假
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-[3px] bg-rose-400" />
+                缺勤
+              </span>
+              <span className="inline-flex items-center gap-1">
+                <span className="w-2.5 h-2.5 rounded-[3px] bg-slate-100 border border-slate-200" />
+                休息
+              </span>
             </div>
 
             <div className="grid grid-cols-2 gap-3 pt-1">

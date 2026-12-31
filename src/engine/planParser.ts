@@ -355,18 +355,43 @@ export function withPostponedDate(
   schedule: SplitSchedule,
   dateStr: string,
   postpone: boolean,
+  reason?: string,
 ): SplitSchedule {
   const existing = Array.isArray(schedule.postponedDates) ? schedule.postponedDates : [];
   const nextSet = new Set(existing.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)));
+  const nextReasons: Record<string, string> = { ...(schedule.postponedReasons ?? {}) };
   if (postpone) {
     nextSet.add(dateStr);
+    if (reason && reason.trim()) {
+      nextReasons[dateStr] = reason.trim();
+    }
   } else {
     nextSet.delete(dateStr);
+    delete nextReasons[dateStr];
   }
   const nextList = Array.from(nextSet).sort();
   return {
     ...schedule,
     postponedDates: nextList.length > 0 ? nextList : undefined,
+    postponedReasons: Object.keys(nextReasons).length > 0 ? nextReasons : undefined,
+  };
+}
+
+export function withPostponedReason(
+  schedule: SplitSchedule,
+  dateStr: string,
+  reason: string,
+): SplitSchedule {
+  const clean = reason.trim();
+  const nextReasons: Record<string, string> = { ...(schedule.postponedReasons ?? {}) };
+  if (clean) {
+    nextReasons[dateStr] = clean;
+  } else {
+    delete nextReasons[dateStr];
+  }
+  return {
+    ...schedule,
+    postponedReasons: Object.keys(nextReasons).length > 0 ? nextReasons : undefined,
   };
 }
 

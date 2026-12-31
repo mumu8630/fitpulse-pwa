@@ -24,6 +24,7 @@ import {
   resolvePlanExerciseWeight,
   resolveScheduleForDate,
   withPostponedDate,
+  withPostponedReason,
   type CheckinState,
 } from '../engine/planParser';
 import { toCheckinStates } from '../engine/workoutSession';
@@ -82,7 +83,16 @@ export function SplitCheckinPanel({
     trainDays: plan.schedule?.trainDays ?? 3,
     restDays: plan.schedule?.restDays ?? 1,
     postponedDates: plan.schedule?.postponedDates,
+    postponedReasons: plan.schedule?.postponedReasons,
   };
+  const currentPostponedReason = plan.schedule?.postponedReasons?.[date] ?? '';
+  const [reasonDraft, setReasonDraft] = useState(currentPostponedReason);
+  const [editingPostponedReason, setEditingPostponedReason] = useState(!currentPostponedReason);
+  useEffect(() => {
+    const nextReason = plan.schedule?.postponedReasons?.[date] ?? '';
+    setReasonDraft(nextReason);
+    setEditingPostponedReason(!nextReason);
+  }, [date, plan.schedule?.postponedReasons]);
   const resolved = useMemo(() => resolveScheduleForDate(date, plan), [date, plan]);
   const yesterday = shiftDate(today, -1);
   const yesterdayResolved = useMemo(() => resolveScheduleForDate(yesterday, plan), [yesterday, plan]);
@@ -186,6 +196,18 @@ export function SplitCheckinPanel({
       ...plan,
       schedule: { ...schedule, ...patch },
     });
+  };
+
+  const handleSavePostponedReason = async (targetDate: string, reason: string) => {
+    const nextSchedule = withPostponedReason(schedule, targetDate, reason);
+    await onSavePlan({
+      ...plan,
+      schedule: nextSchedule,
+      updatedAt: Date.now(),
+    });
+    if (reason.trim()) {
+      setEditingPostponedReason(false);
+    }
   };
 
   const handleTogglePostpone = async (targetDate: string, postpone: boolean) => {
@@ -537,6 +559,77 @@ export function SplitCheckinPanel({
                     : '训练计划已整体往后顺延 1 天 · 饮食已同步为休息日'}
                 </p>
               </div>
+
+              {/* Leave / Postpone Reason Note (auto-folds after saving) */}
+              {currentPostponedReason && !editingPostponedReason ? (
+                <div className="rounded-2xl bg-white/85 border border-amber-200/70 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                  <span className="text-amber-900 font-medium truncate">
+                    📝 原因：{currentPostponedReason}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setEditingPostponedReason(true)}
+                    className="shrink-0 text-[11px] font-semibold text-amber-700 hover:text-amber-900"
+                  >
+                    修改
+                  </button>
+                </div>
+              ) : (
+                <div className="rounded-2xl bg-white/85 border border-amber-200/70 p-3 text-left space-y-2">
+                  <div className="flex items-center justify-between text-[11px]">
+                    <span className="font-semibold text-amber-800">请假 / 顺延原因备注</span>
+                    {currentPostponedReason && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingPostponedReason(false)}
+                        className="text-slate-400 hover:text-slate-600"
+                      >
+                        收起
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    {['加班太晚', '聚餐应酬', '身体不适', '出差外出', '肌肉太酸'].map((tag) => {
+                      const active = currentPostponedReason === tag;
+                      return (
+                        <button
+                          key={tag}
+                          type="button"
+                          onClick={() => {
+                            setReasonDraft(tag);
+                            void handleSavePostponedReason(date, tag);
+                          }}
+                          className={`rounded-full px-2.5 py-0.5 text-[11px] font-medium border transition-colors ${
+                            active
+                              ? 'bg-amber-500 text-white border-amber-500'
+                              : 'bg-amber-50/70 text-amber-800 border-amber-200/80 hover:bg-amber-100/70'
+                          }`}
+                        >
+                          {tag}
+                        </button>
+                      );
+                    })}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <input
+                      type="text"
+                      maxLength={40}
+                      value={reasonDraft}
+                      onChange={(e) => setReasonDraft(e.target.value)}
+                      placeholder="写点原因（如：晚上加班到10点）"
+                      className="flex-1 min-w-0 rounded-xl border border-amber-200/80 bg-white px-2.5 py-1.5 text-xs text-slate-800 placeholder:text-slate-400 focus:border-amber-400 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => void handleSavePostponedReason(date, reasonDraft)}
+                      className="shrink-0 rounded-xl bg-amber-500 hover:bg-amber-600 text-white px-3 py-1.5 text-xs font-semibold active:scale-95 transition-transform"
+                    >
+                      保存
+                    </button>
+                  </div>
+                </div>
+              )}
+
               <div className="flex items-center justify-center gap-2.5 pt-1 flex-wrap">
                 <button
                   type="button"

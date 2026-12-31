@@ -120,6 +120,7 @@ export interface SplitSchedule {
   trainDays: number; // 1..7
   restDays: number; // 0..4
   postponedDates?: string[]; // YYYY-MM-DD
+  postponedReasons?: Record<string, string>; // YYYY-MM-DD -> reason note
   rule?: SplitCycleRule; // legacy compat
 }
 

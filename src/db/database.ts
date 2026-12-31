@@ -121,20 +121,34 @@ function normalizePostponedDates(dates?: unknown): string[] | undefined {
   return cleaned.length > 0 ? cleaned : undefined;
 }
 
+function normalizePostponedReasons(reasons?: unknown): Record<string, string> | undefined {
+  if (!reasons || typeof reasons !== 'object') return undefined;
+  const out: Record<string, string> = {};
+  for (const [k, v] of Object.entries(reasons as Record<string, unknown>)) {
+    if (/^\d{4}-\d{2}-\d{2}$/.test(k) && typeof v === 'string' && v.trim()) {
+      out[k] = v.trim();
+    }
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function normalizeSchedule(s?: WorkoutPlan['schedule']): {
   startDate: string;
   trainDays: number;
   restDays: number;
   postponedDates?: string[];
+  postponedReasons?: Record<string, string>;
 } {
   if (!s) return { startDate: todayDateStr(), trainDays: 3, restDays: 1 };
   const postponedDates = normalizePostponedDates(s.postponedDates);
+  const postponedReasons = normalizePostponedReasons(s.postponedReasons);
   if (typeof s.trainDays === 'number' && typeof s.restDays === 'number') {
     return {
       startDate: s.startDate || todayDateStr(),
       trainDays: Math.max(1, Math.min(7, s.trainDays)),
       restDays: Math.max(0, Math.min(4, s.restDays)),
       ...(postponedDates ? { postponedDates } : {}),
+      ...(postponedReasons ? { postponedReasons } : {}),
     };
   }
   const map: Record<string, { trainDays: number; restDays: number }> = {
@@ -148,6 +162,7 @@ function normalizeSchedule(s?: WorkoutPlan['schedule']): {
     startDate: s.startDate || todayDateStr(),
     ...mapped,
     ...(postponedDates ? { postponedDates } : {}),
+    ...(postponedReasons ? { postponedReasons } : {}),
   };
 }
 
