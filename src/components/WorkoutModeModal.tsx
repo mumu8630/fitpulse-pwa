@@ -5,6 +5,7 @@ import {
   Flame,
   Minimize2,
   Music,
+  Plus,
   RotateCcw,
   SkipForward,
   Timer,
@@ -176,6 +177,8 @@ export function WorkoutModeModal({
 
   const [defaultRestSeconds, setDefaultRestSeconds] = useState<number>(loadSavedRestSeconds);
   const [localRestOverrides, setLocalRestOverrides] = useState<Record<string, number>>({});
+  const [extraSetsByEx, setExtraSetsByEx] = useState<Record<string, number>>({});
+  const [postRestChoice, setPostRestChoice] = useState<'next' | 'extra'>('next');
   const [restDraft, setRestDraft] = useState<string>('60');
   const [showRestConfig, setShowRestConfig] = useState(false);
   const [soundEnabled, setSoundEnabled] = useState<boolean>(loadSavedSoundEnabled);
@@ -199,6 +202,9 @@ export function WorkoutModeModal({
   restTotalSecRef.current = restTotalSec;
   const coachSpokenForRestRef = useRef(false);
   const pendingNextExAfterAlarmRef = useRef<string | null>(null);
+  const pendingExtraExAfterAlarmRef = useRef<string | null>(null);
+  const postRestChoiceRef = useRef(postRestChoice);
+  postRestChoiceRef.current = postRestChoice;
   const ringtoneFileInputRef = useRef<HTMLInputElement | null>(null);
   const sessionStartAtRef = useRef<number>(Date.now());
   const baseElapsedSecRef = useRef<number>(initialElapsedSec);
@@ -239,11 +245,14 @@ export function WorkoutModeModal({
       setElapsedSec(initialElapsedSec);
       setShowRestConfig(false);
       setLocalRestOverrides({});
+      setExtraSetsByEx({});
+      setPostRestChoice('next');
       setShowSoundConfig(false);
       setMinimized(false);
       setSummaryNameDraft('');
       lastTickSecondRef.current = null;
       pendingNextExAfterAlarmRef.current = null;
+      pendingExtraExAfterAlarmRef.current = null;
       stopAlarmLoop();
       stopBackgroundKeepAlive();
       void getCustomRingtone().then((rt) => {
@@ -378,16 +387,25 @@ export function WorkoutModeModal({
     };
   }, [open]);
 
+  const effectiveExercises = useMemo(
+    () =>
+      day.exercises.map((e) => ({
+        ...e,
+        targetSets: e.targetSets + (extraSetsByEx[e.id] ?? 0),
+      })),
+    [day.exercises, extraSetsByEx],
+  );
+
   const activeEx = useMemo(
-    () => day.exercises.find((e) => e.id === activeExId) ?? day.exercises[0],
-    [day.exercises, activeExId],
+    () => effectiveExercises.find((e) => e.id === activeExId) ?? effectiveExercises[0],
+    [effectiveExercises, activeExId],
   );
   const activeExRef = useRef(activeEx);
   activeExRef.current = activeEx;
   const progressRef = useRef(progress);
   progressRef.current = progress;
   const nextExObjForTick = nextExIdAfterDone
-    ? day.exercises.find((e) => e.id === nextExIdAfterDone) ?? null
+    ? effectiveExercises.find((e) => e.id === nextExIdAfterDone) ?? null
     : null;
   const nextExObjRef = useRef(nextExObjForTick);
   nextExObjRef.current = nextExObjForTick;
@@ -405,10 +423,17 @@ export function WorkoutModeModal({
 
       if (playSound && soundRef.current) {
         if (phase === 'resting_next') {
-          pendingNextExAfterAlarmRef.current = nextExIdAfterDone;
+          if (postRestChoiceRef.current === 'extra' && activeExRef.current) {
+            pendingNextExAfterAlarmRef.current = null;
+            pendingExtraExAfterAlarmRef.current = activeExRef.current.id;
+          } else {
+            pendingNextExAfterAlarmRef.current = nextExIdAfterDone;
+            pendingExtraExAfterAlarmRef.current = null;
+          }
           setNextExIdAfterDone(null);
         } else {
           pendingNextExAfterAlarmRef.current = null;
+          pendingExtraExAfterAlarmRef.current = null;
         }
         startAlarmLoop(soundIdRef.current);
         updateBackgroundKeepAliveMeta('🔔 休息结束！', `${activeEx?.name ?? '下一组'} 开始训练`);
@@ -419,10 +444,14 @@ export function WorkoutModeModal({
       stopAlarmLoop();
       stopBackgroundKeepAlive();
       if (phase === 'resting_next') {
-        if (nextExIdAfterDone) {
+        if (postRestChoiceRef.current === 'extra' && activeExRef.current) {
+          const targetId = activeExRef.current.id;
+          setExtraSetsByEx((prev) => ({ ...prev, [targetId]: (prev[targetId] ?? 0) + 1 }));
+        } else if (nextExIdAfterDone) {
           setActiveExId(nextExIdAfterDone);
         }
         setNextExIdAfterDone(null);
+        setPostRestChoice('next');
       }
       setPhase('ready');
     },
@@ -432,10 +461,15 @@ export function WorkoutModeModal({
   const handleStopAlarmAndResume = () => {
     stopAlarmLoop();
     stopBackgroundKeepAlive();
-    if (pendingNextExAfterAlarmRef.current) {
+    if (pendingExtraExAfterAlarmRef.current) {
+      const targetId = pendingExtraExAfterAlarmRef.current;
+      pendingExtraExAfterAlarmRef.current = null;
+      setExtraSetsByEx((prev) => ({ ...prev, [targetId]: (prev[targetId] ?? 0) + 1 }));
+    } else if (pendingNextExAfterAlarmRef.current) {
       setActiveExId(pendingNextExAfterAlarmRef.current);
       pendingNextExAfterAlarmRef.current = null;
     }
+    setPostRestChoice('next');
     setPhase('ready');
   };
 
@@ -561,14 +595,19 @@ export function WorkoutModeModal({
     defaultRestSeconds;
 
   const totalDoneSets = useMemo(
-    () => day.exercises.reduce((s, e) => s + Math.min(e.targetSets, progress[e.id] ?? 0), 0),
-    [day.exercises, progress],
+    () => effectiveExercises.reduce((s, e) => s + Math.min(e.targetSets, progress[e.id] ?? 0), 0),
+    [effectiveExercises, progress],
   );
 
   const effectiveSummaryDay = useMemo(() => {
     const trimmed = summaryNameDraft.trim();
-    if (!isPureCounter || !trimmed || day.exercises.length === 0) return day;
-    const baseEx = day.exercises[0];
+    if (!isPureCounter || !trimmed || effectiveExercises.length === 0) {
+      return {
+        ...day,
+        exercises: effectiveExercises,
+      };
+    }
+    const baseEx = effectiveExercises[0];
     const resolvedEx = {
       ...buildExtraPlanExercise(
         trimmed,
@@ -584,7 +623,7 @@ export function WorkoutModeModal({
       name: `加练 · ${resolvedEx.name}`,
       exercises: [resolvedEx],
     };
-  }, [isPureCounter, summaryNameDraft, day, defaultRestSeconds, customExercises]);
+  }, [isPureCounter, summaryNameDraft, day, effectiveExercises, defaultRestSeconds, customExercises]);
 
   const summaryData = useMemo(() => {
     const checkinStates = toCheckinStates(effectiveSummaryDay.exercises, progress);
@@ -610,7 +649,7 @@ export function WorkoutModeModal({
 
   const handleCompleteSet = () => {
     unlockAudioContext();
-    const res = completeOneSet(day.exercises, progress, activeEx.id);
+    const res = completeOneSet(effectiveExercises, progress, activeEx.id);
     setProgress(res.nextProgress);
     onProgressChange(res.nextProgress);
 
@@ -622,17 +661,72 @@ export function WorkoutModeModal({
 
     if (res.isLastSetOfExercise) {
       const nextEx = res.nextUnfinishedExerciseId
-        ? day.exercises.find((e) => e.id === res.nextUnfinishedExerciseId) ?? null
+        ? effectiveExercises.find((e) => e.id === res.nextUnfinishedExerciseId) ?? null
         : null;
       if (soundEnabled && coachVoiceEnabled) {
         speakCoachExerciseDone(activeEx.name);
       }
+      setPostRestChoice('next');
       setNextExIdAfterDone(res.nextUnfinishedExerciseId);
       startRest('resting_next', activeRestSec, nextEx?.name);
       return;
     }
 
     startRest('resting', activeRestSec);
+  };
+
+  const handleSelectPostRestChoice = (choice: 'next' | 'extra') => {
+    setPostRestChoice(choice);
+    if (!activeEx) return;
+    const isExtra = choice === 'extra';
+    const nextName = nextExObjRef.current?.name;
+    if (bgKeepAliveRef.current) {
+      updateBackgroundKeepAliveMeta(
+        '组间休息倒计时',
+        isExtra
+          ? `${activeEx.name} · 结束后加练 1 组`
+          : nextName
+            ? `下一项 · ${nextName}`
+            : '准备下一项',
+      );
+    }
+    if (webPushRef.current && restEndAtRef.current && restEndAtRef.current > Date.now()) {
+      void scheduleRestPush({
+        fireAtMs: restEndAtRef.current,
+        title: '🔔 休息结束！',
+        body: isExtra
+          ? `${activeEx.name} 加练 1 组 开始训练`
+          : nextName
+            ? `准备下一个动作：${nextName}`
+            : '开始下一组训练',
+      });
+    }
+  };
+
+  const handleAddExtraSet = (startFreshRest = false) => {
+    if (!activeEx) return;
+    unlockAudioContext();
+    setExtraSetsByEx((prev) => ({
+      ...prev,
+      [activeEx.id]: (prev[activeEx.id] ?? 0) + 1,
+    }));
+    setNextExIdAfterDone(null);
+    pendingNextExAfterAlarmRef.current = null;
+    if (startFreshRest || !restEndAtRef.current || restEndAtRef.current <= Date.now()) {
+      startRest('resting', activeRestSec);
+      return;
+    }
+    setPhase('resting');
+    if (bgKeepAliveRef.current) {
+      updateBackgroundKeepAliveMeta('组间休息倒计时', `${activeEx.name} · 加练下一组`);
+    }
+    if (webPushRef.current && restEndAtRef.current) {
+      void scheduleRestPush({
+        fireAtMs: restEndAtRef.current,
+        title: '🔔 休息结束！',
+        body: `${activeEx.name} 加练下一组`,
+      });
+    }
   };
 
   const handleUndoSet = () => {
@@ -660,7 +754,7 @@ export function WorkoutModeModal({
   };
 
   const nextExerciseObj = nextExIdAfterDone
-    ? day.exercises.find((e) => e.id === nextExIdAfterDone) ?? null
+    ? effectiveExercises.find((e) => e.id === nextExIdAfterDone) ?? null
     : null;
 
   // Keep-style center circle SVG ring math
@@ -692,7 +786,8 @@ export function WorkoutModeModal({
       <button
         type="button"
         onClick={() => setMinimized(false)}
-        className={`fixed bottom-[76px] right-4 z-50 rounded-full px-3.5 py-2 shadow-xl border flex items-center gap-2 text-xs font-bold tabular-nums active:scale-95 transition-all ${
+        onContextMenu={(e) => e.preventDefault()}
+        className={`workout-no-select fixed bottom-[76px] right-4 z-50 rounded-full px-3.5 py-2 shadow-xl border flex items-center gap-2 text-xs font-bold tabular-nums active:scale-95 transition-all ${
           isAlarmingNow
             ? 'bg-[#EF5335] text-white border-rose-300/60 animate-bounce'
             : isRestingNow
@@ -722,7 +817,14 @@ export function WorkoutModeModal({
   }
 
   const modalContent = (
-    <div className="fixed inset-0 z-50 bg-[#0F1117] text-white flex flex-col justify-between safe-top pb-[env(safe-area-inset-bottom)]">
+    <div
+      onContextMenu={(e) => {
+        if (!(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) {
+          e.preventDefault();
+        }
+      }}
+      className="workout-no-select fixed inset-0 z-50 bg-[#0F1117] text-white flex flex-col justify-between safe-top pb-[env(safe-area-inset-bottom)]"
+    >
       {/* Minimal Top Bar */}
       <div>
         <header className="px-5 pt-4 pb-2 flex items-center justify-between">
@@ -1114,7 +1216,7 @@ export function WorkoutModeModal({
 
         {/* Slim Exercise Switcher */}
         <div className="px-5 pt-3 flex items-center gap-5 overflow-x-auto no-scrollbar">
-          {day.exercises.map((ex) => {
+          {effectiveExercises.map((ex) => {
             const done = progress[ex.id] ?? 0;
             const isComplete = done >= ex.targetSets;
             const isCurrent = ex.id === activeEx.id && phase !== 'summary';
@@ -1149,14 +1251,22 @@ export function WorkoutModeModal({
             {/* Exercise Title */}
             {phase === 'resting_next' && nextExerciseObj ? (
               <>
-                <h2 className="text-3xl font-bold tracking-tight text-white">
-                  {nextExerciseObj.name}
+                <h2 className="text-2xl font-bold tracking-tight text-white">
+                  {activeEx.name} 已完成
                 </h2>
-                <p className="mt-1.5 text-sm text-white/45 tabular-nums">
-                  下一项 · {nextExerciseObj.targetReps}次
-                  {resolvePlanExerciseWeight(nextExerciseObj, profile)
-                    ? ` · ${resolvePlanExerciseWeight(nextExerciseObj, profile)}kg`
-                    : ''}
+                <p className="mt-1.5 text-sm text-white/55 tabular-nums">
+                  {postRestChoice === 'extra' ? (
+                    <span className="text-[#24C789] font-medium">
+                      倒计时结束后：{activeEx.name} 加练 1 组
+                    </span>
+                  ) : (
+                    <>
+                      倒计时结束后：下一项 · {nextExerciseObj.name} · {nextExerciseObj.targetReps}次
+                      {resolvePlanExerciseWeight(nextExerciseObj, profile)
+                        ? ` · ${resolvePlanExerciseWeight(nextExerciseObj, profile)}kg`
+                        : ''}
+                    </>
+                  )}
                 </p>
               </>
             ) : (
@@ -1240,6 +1350,67 @@ export function WorkoutModeModal({
                       />
                     );
                   })}
+                </div>
+              </div>
+            ) : phase === 'resting_next' ? (
+              <div className="w-full space-y-3.5">
+                <div className="flex items-center justify-center gap-3">
+                  <button
+                    type="button"
+                    onClick={() => adjustRest(-15)}
+                    className="rounded-full bg-white/8 hover:bg-white/15 px-4 py-2 text-xs font-semibold text-white/80 tabular-nums active:scale-95 transition-transform"
+                  >
+                    -15s
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => finishRestPhase(false)}
+                    className="rounded-full bg-white/14 hover:bg-white/22 text-white font-semibold px-5 py-2 text-xs active:scale-95 transition-transform inline-flex items-center gap-1"
+                  >
+                    <SkipForward className="w-3.5 h-3.5" />
+                    跳过休息
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => adjustRest(15)}
+                    className="rounded-full bg-white/8 hover:bg-white/15 px-4 py-2 text-xs font-semibold text-white/80 tabular-nums active:scale-95 transition-transform"
+                  >
+                    +15s
+                  </button>
+                </div>
+                <div className="space-y-1.5">
+                  <p className="text-[11px] text-white/40">倒计时结束后自动进入：</p>
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPostRestChoice('extra')}
+                      className={`rounded-full font-bold py-3 px-3 text-sm active:scale-95 transition-all inline-flex items-center justify-center gap-1 border ${
+                        postRestChoice === 'extra'
+                          ? 'bg-[#24C789] text-[#0F1117] border-[#24C789] shadow-[0_0_20px_rgba(36,199,137,0.3)]'
+                          : 'bg-white/6 hover:bg-white/12 text-white/75 border-white/15'
+                      }`}
+                    >
+                      {postRestChoice === 'extra' ? (
+                        <Check className="w-4 h-4" strokeWidth={3} />
+                      ) : (
+                        <Plus className="w-4 h-4" />
+                      )}
+                      加练 1 组
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleSelectPostRestChoice('next')}
+                      className={`rounded-full font-bold py-3 px-3 text-sm active:scale-95 transition-all inline-flex items-center justify-center gap-1 border ${
+                        postRestChoice === 'next'
+                          ? 'bg-white text-[#0F1117] border-white shadow-sm'
+                          : 'bg-white/6 hover:bg-white/12 text-white/75 border-white/15'
+                      }`}
+                    >
+                      {postRestChoice === 'next' && <Check className="w-4 h-4" strokeWidth={3} />}
+                      <span>下一项</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               </div>
             ) : (
@@ -1414,26 +1585,40 @@ export function WorkoutModeModal({
                 </button>
               </div>
             ) : (
-              <button
-                type="button"
-                disabled={submitting || summaryData.items.length === 0}
-                onClick={async () => {
-                  setSubmitting(true);
-                  try {
-                    await onFinishCheckin(progress, elapsedMin);
-                  } finally {
-                    setSubmitting(false);
-                  }
-                }}
-                className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white font-bold py-4 text-base active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-2"
-              >
-                <Check className="w-5 h-5" strokeWidth={3} />
-                {submitting
-                  ? '保存中...'
-                  : isExtraMode
-                    ? `完成加练打卡 (${totalDoneSets}组)`
-                    : `完成打卡 (${totalDoneSets}组)`}
-              </button>
+              <div className="w-full space-y-2.5">
+                <button
+                  type="button"
+                  disabled={submitting || summaryData.items.length === 0}
+                  onClick={async () => {
+                    setSubmitting(true);
+                    try {
+                      await onFinishCheckin(
+                        progress,
+                        elapsedMin,
+                        Object.keys(extraSetsByEx).length > 0 ? effectiveSummaryDay : undefined,
+                      );
+                    } finally {
+                      setSubmitting(false);
+                    }
+                  }}
+                  className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] text-white font-bold py-4 text-base active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-2"
+                >
+                  <Check className="w-5 h-5" strokeWidth={3} />
+                  {submitting
+                    ? '保存中...'
+                    : isExtraMode
+                      ? `完成加练打卡 (${totalDoneSets}组)`
+                      : `完成打卡 (${totalDoneSets}组)`}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleAddExtraSet(true)}
+                  className="w-full rounded-full bg-white/8 hover:bg-white/14 border border-white/10 text-[#24C789] font-semibold py-3 text-xs active:scale-[0.98] transition-transform inline-flex items-center justify-center gap-1"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  再加练 1 组（{activeEx.name}）
+                </button>
+              </div>
             )}
           </div>
         )}

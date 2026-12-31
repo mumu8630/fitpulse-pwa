@@ -209,6 +209,18 @@ describe('calorieCalc', () => {
     expect(plateau?.shouldSwitch).toBe(true);
     expect(plateau?.tiers).toHaveLength(3);
 
+    const realDropNotPlateau = evaluateCarbCycleAdvice({
+      ...common,
+      weights: [
+        { date: '2026-12-07', weightKg: 78.5 },
+        { date: '2026-12-08', weightKg: 77.8 },
+        { date: '2026-12-15', weightKg: 77.9 },
+        { date: '2026-12-28', weightKg: 77.8 },
+      ],
+    });
+    expect(realDropNotPlateau?.stage).toBe('steady');
+    expect(realDropNotPlateau?.shouldSwitch).toBe(false);
+
     const lowBf = evaluateCarbCycleAdvice({
       ...common,
       bodyFatPct: 15.2,

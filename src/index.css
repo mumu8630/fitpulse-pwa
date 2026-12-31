@@ -33,6 +33,20 @@
   font-variant-numeric: tabular-nums;
 }
 
+.workout-no-select,
+.workout-no-select * {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+.workout-no-select input,
+.workout-no-select textarea {
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
+}
+
 .safe-top {
   padding-top: max(12px, env(safe-area-inset-top));
 }

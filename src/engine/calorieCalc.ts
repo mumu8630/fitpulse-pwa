@@ -728,16 +728,18 @@ export function evaluateCarbCycleAdvice(input: {
       const lateSlice = recent.slice(midIdx);
       const earlyAvg = earlySlice.reduce((s, w) => s + w.weightKg, 0) / earlySlice.length;
       const lateAvg = lateSlice.reduce((s, w) => s + w.weightKg, 0) / lateSlice.length;
-      const dropKg = earlyAvg - lateAvg;
-      const dropJin = Number((dropKg * 2).toFixed(1));
+      const avgDropKg = earlyAvg - lateAvg;
+      const netDropKg = recent[0].weightKg - latest.weightKg;
+      const effectiveDropKg = Math.max(avgDropKg, netDropKg);
+      const netDropJin = Number((netDropKg * 2).toFixed(1));
 
-      if (dropKg < 0.3) {
+      if (effectiveDropKg < 0.3) {
         return {
           stage: 'plateau',
           shouldSwitch: true,
           badge: '检测到平台期',
           headline: `近 ${spanDays} 天体重停滞，建议切换 112113 碳循环破平台`,
-          reason: `近 ${spanDays} 天体重净变化仅 ${dropJin >= 0 ? `-${dropJin}` : `+${Math.abs(dropJin)}`} 斤（不足 0.6 斤），用 6 天高低碳波动重新拉升代谢。`,
+          reason: `近 ${spanDays} 天体重从 ${recent[0].weightKg}kg 到 ${latest.weightKg}kg（净变化 ${netDropJin >= 0 ? `-${netDropJin}` : `+${Math.abs(netDropJin)}`} 斤，不足 0.6 斤），用 6 天高低碳波动重新拉升代谢。`,
           tiers,
         };
       }
