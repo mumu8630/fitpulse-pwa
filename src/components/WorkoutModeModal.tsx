@@ -85,7 +85,9 @@ const SOUND_ID_KEY = 'fitpulse_workout_sound_id_v2';
 const TICKS_ENABLED_KEY = 'fitpulse_workout_ticks_v1';
 const BG_KEEPALIVE_KEY = 'fitpulse_workout_bg_keepalive_v2';
 const COACH_VOICE_KEY = 'fitpulse_workout_coach_v1';
+const MIN_SET_GUARD_KEY = 'fitpulse_workout_min_set_guard_v1';
 const REST_PRESETS = [60, 90, 120];
+const GUARD_PRESETS = [0, 3, 5, 8, 10];
 
 function loadSavedRestSeconds(): number {
   try {
@@ -146,6 +148,19 @@ function loadSavedCoachVoice(): boolean {
   return true;
 }
 
+function loadSavedMinSetGuardSec(): number {
+  try {
+    const raw = localStorage.getItem(MIN_SET_GUARD_KEY);
+    if (raw !== null) {
+      const val = Number(raw);
+      if (Number.isFinite(val) && val >= 0 && val <= 30) return Math.round(val);
+    }
+  } catch {
+    // ignore
+  }
+  return 5;
+}
+
 function formatClock(sec: number): string {
   const s = Math.max(0, Math.ceil(sec));
   const mm = String(Math.floor(s / 60)).padStart(2, '0');
@@ -192,6 +207,11 @@ export function WorkoutModeModal({
   const [customRingtoneName, setCustomRingtoneName] = useState<string | null>(null);
   const [showSoundConfig, setShowSoundConfig] = useState(false);
   const [minimized, setMinimized] = useState(false);
+  const [minSetGuardSec, setMinSetGuardSec] = useState<number>(loadSavedMinSetGuardSec);
+  const [guardRemainingSec, setGuardRemainingSec] = useState<number>(0);
+  const [guardBlockedMsg, setGuardBlockedMsg] = useState<string | null>(null);
+  const readyEnteredAtRef = useRef<number>(Date.now());
+  const guardMsgTimerRef = useRef<number | null>(null);
 
   const [restTotalSec, setRestTotalSec] = useState<number>(60);
   const [restRemainingSec, setRestRemainingSec] = useState<number>(0);
@@ -473,6 +493,42 @@ export function WorkoutModeModal({
     setPhase('ready');
   };
 
+  // Anti-misclick cooldown right after entering ready state (opening workout, finishing rest, or switching exercise)
+  useEffect(() => {
+    if (!open || phase !== 'ready') {
+      setGuardRemainingSec(0);
+      setGuardBlockedMsg(null);
+      return;
+    }
+    if (minSetGuardSec <= 0) {
+      setGuardRemainingSec(0);
+      setGuardBlockedMsg(null);
+      return;
+    }
+    const enteredAt = Date.now();
+    readyEnteredAtRef.current = enteredAt;
+    setGuardRemainingSec(minSetGuardSec);
+    setGuardBlockedMsg(null);
+
+    const id = window.setInterval(() => {
+      const rem = (enteredAt + minSetGuardSec * 1000 - Date.now()) / 1000;
+      if (rem <= 0) {
+        setGuardRemainingSec(0);
+        setGuardBlockedMsg(null);
+        window.clearInterval(id);
+      } else {
+        setGuardRemainingSec(rem);
+      }
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [open, phase, activeExId, minSetGuardSec]);
+
+  useEffect(() => {
+    return () => {
+      if (guardMsgTimerRef.current !== null) window.clearTimeout(guardMsgTimerRef.current);
+    };
+  }, []);
+
   // Timestamp-based countdown interval
   useEffect(() => {
     if (!open || (phase !== 'resting' && phase !== 'resting_next')) return;
@@ -648,6 +704,16 @@ export function WorkoutModeModal({
   };
 
   const handleCompleteSet = () => {
+    if (minSetGuardSec > 0) {
+      const remMs = readyEnteredAtRef.current + minSetGuardSec * 1000 - Date.now();
+      if (remMs > 0) {
+        const secLeft = Math.ceil(remMs / 1000);
+        setGuardBlockedMsg(`防误触保护中，${secLeft} 秒后可点击`);
+        if (guardMsgTimerRef.current !== null) window.clearTimeout(guardMsgTimerRef.current);
+        guardMsgTimerRef.current = window.setTimeout(() => setGuardBlockedMsg(null), 1600);
+        return;
+      }
+    }
     unlockAudioContext();
     const res = completeOneSet(effectiveExercises, progress, activeEx.id);
     setProgress(res.nextProgress);
@@ -1211,6 +1277,42 @@ export function WorkoutModeModal({
                 完成
               </button>
             </div>
+
+            {/* Anti-misclick threshold selector */}
+            <div className="pt-2 border-t border-white/10 space-y-1.5">
+              <div className="flex items-center justify-between text-[11px]">
+                <span className="text-white/75 font-medium">开练防误触保护</span>
+                <span className="text-white/45 tabular-nums">
+                  {minSetGuardSec > 0 ? `前 ${minSetGuardSec} 秒点击无效` : '已关闭'}
+                </span>
+              </div>
+              <div className="grid grid-cols-5 gap-1.5">
+                {GUARD_PRESETS.map((sec) => {
+                  const active = minSetGuardSec === sec;
+                  return (
+                    <button
+                      key={sec}
+                      type="button"
+                      onClick={() => {
+                        setMinSetGuardSec(sec);
+                        try {
+                          localStorage.setItem(MIN_SET_GUARD_KEY, String(sec));
+                        } catch {
+                          // ignore
+                        }
+                      }}
+                      className={`rounded-xl py-1.5 text-[11px] font-bold tabular-nums transition-all ${
+                        active
+                          ? 'bg-[#24C789] text-[#0F1117]'
+                          : 'bg-white/8 text-white/65 hover:bg-white/12'
+                      }`}
+                    >
+                      {sec === 0 ? '关' : `${sec}s`}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
           </div>
         )}
 
@@ -1312,10 +1414,21 @@ export function WorkoutModeModal({
                   style={{ touchAction: 'manipulation' }}
                   className="group relative w-60 h-60 rounded-full flex items-center justify-center focus:outline-none select-none cursor-pointer"
                 >
-                  <span className="w-48 h-48 rounded-full bg-[#24C789] group-hover:bg-[#20b57c] text-white shadow-[0_0_50px_rgba(36,199,137,0.35)] flex items-center justify-center group-active:scale-95 transition-transform">
+                  <span
+                    className={`w-48 h-48 rounded-full text-white flex flex-col items-center justify-center transition-all ${
+                      guardRemainingSec > 0
+                        ? 'bg-[#24C789]/55 shadow-none'
+                        : 'bg-[#24C789] group-hover:bg-[#20b57c] shadow-[0_0_50px_rgba(36,199,137,0.35)] group-active:scale-95'
+                    }`}
+                  >
                     <span className="text-5xl font-extrabold tracking-wider leading-none select-none">
                       {isOnFinalSet ? '完成' : '休息'}
                     </span>
+                    {guardRemainingSec > 0 && (
+                      <span className="mt-2 text-[11px] font-semibold text-white/85 tabular-nums">
+                        防误触 {Math.ceil(guardRemainingSec)}s
+                      </span>
+                    )}
                   </span>
                 </button>
               ) : (
@@ -1330,6 +1443,11 @@ export function WorkoutModeModal({
             {/* Clean Set Indicator OR Countdown Actions */}
             {phase === 'ready' ? (
               <div className="space-y-3">
+                {guardBlockedMsg && (
+                  <p className="text-xs font-semibold text-amber-300 tabular-nums animate-pulse">
+                    {guardBlockedMsg}
+                  </p>
+                )}
                 <p className="text-base font-semibold text-white/90 tabular-nums">
                   第 {currentSetNumber} / {activeEx.targetSets} 组
                 </p>
