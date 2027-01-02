@@ -1,5 +1,6 @@
 import { ChevronLeft, ChevronRight, RotateCcw, X } from 'lucide-react';
 import { useEffect, useState } from 'react';
+import { createPortal } from 'react-dom';
 
 interface DatePickerModalProps {
   open: boolean;
@@ -67,7 +68,7 @@ export function DatePickerModal({
 
   const yesterday = shiftDaysYmd(today, -1);
 
-  return (
+  const modalContent = (
     <div
       className="fixed inset-0 z-50 bg-slate-950/45 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-3"
       onClick={onClose}
@@ -180,4 +181,6 @@ export function DatePickerModal({
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(modalContent, document.body) : modalContent;
 }

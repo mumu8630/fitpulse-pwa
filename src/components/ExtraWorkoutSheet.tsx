@@ -1,5 +1,6 @@
 import { Check, Dumbbell, Flame, History, Minus, Plus, SlidersHorizontal, Timer, X } from 'lucide-react';
 import { useMemo, useState } from 'react';
+import { createPortal } from 'react-dom';
 import type {
   CustomExercise,
   MuscleGroup,
@@ -267,51 +268,57 @@ export function ExtraWorkoutSheet({
     });
   };
 
-  return (
+  const sheetContent = (
     <div
       className="fixed inset-0 z-50 bg-slate-950/50 backdrop-blur-xs flex items-end sm:items-center justify-center p-0 sm:p-4"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-md rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl p-5 space-y-4 pb-[calc(1.25rem+env(safe-area-inset-bottom))]"
+        className="w-full max-w-md max-h-[88dvh] rounded-t-3xl sm:rounded-3xl bg-white shadow-2xl flex flex-col overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center justify-between">
-          <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
-            <Dumbbell className="w-4 h-4 text-emerald-500" />
-            加练模式
-          </h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="关闭"
-            className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
-          >
-            <X className="w-4 h-4" />
-          </button>
+        {/* Fixed Header & Mode Switcher */}
+        <div className="shrink-0 px-5 pt-5 pb-3 space-y-3">
+          <div className="flex items-center justify-between">
+            <h2 className="text-base font-bold text-slate-900 flex items-center gap-1.5">
+              <Dumbbell className="w-4 h-4 text-emerald-500" />
+              加练模式
+            </h2>
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="关闭"
+              className="w-8 h-8 rounded-full bg-slate-100 hover:bg-slate-200 flex items-center justify-center text-slate-500"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+
+          {/* Mode Switcher */}
+          <div className="grid grid-cols-3 rounded-2xl bg-slate-100 p-1">
+            {(
+              [
+                ['counter', '自由输入'],
+                ['history', extraHistory.length > 0 ? `历史加练 (${extraHistory.length})` : '历史加练'],
+                ['split', '三分化动作'],
+              ] as const
+            ).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                onClick={() => setTab(id)}
+                className={`py-2 rounded-xl text-xs font-semibold transition-all tabular-nums ${
+                  tab === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </div>
 
-        {/* Mode Switcher */}
-        <div className="grid grid-cols-3 rounded-2xl bg-slate-100 p-1">
-          {(
-            [
-              ['counter', '自由输入'],
-              ['history', extraHistory.length > 0 ? `历史加练 (${extraHistory.length})` : '历史加练'],
-              ['split', '三分化动作'],
-            ] as const
-          ).map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              onClick={() => setTab(id)}
-              className={`py-2 rounded-xl text-xs font-semibold transition-all tabular-nums ${
-                tab === id ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
-              }`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        {/* Scrollable Body */}
+        <div className="flex-1 min-h-0 overflow-y-auto overscroll-y-contain [-webkit-overflow-scrolling:touch] px-5 pb-3">
 
         {tab === 'counter' ? (
           <div className="space-y-4">
@@ -666,18 +673,25 @@ export function ExtraWorkoutSheet({
           </div>
         )}
 
-        <button
-          type="button"
-          disabled={
-            (tab === 'split' && selectedExercises.length === 0) ||
-            (tab === 'history' && selectedHistoryExercises.length === 0)
-          }
-          onClick={handleStart}
-          className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold py-3.5 text-sm shadow-sm active:scale-[0.98] transition-all"
-        >
-          开始加练 GO!
-        </button>
+        </div>
+
+        {/* Sticky Bottom CTA */}
+        <div className="shrink-0 px-5 pt-2.5 pb-[calc(1rem+env(safe-area-inset-bottom))] bg-white border-t border-slate-100">
+          <button
+            type="button"
+            disabled={
+              (tab === 'split' && selectedExercises.length === 0) ||
+              (tab === 'history' && selectedHistoryExercises.length === 0)
+            }
+            onClick={handleStart}
+            className="w-full rounded-full bg-[#24C789] hover:bg-[#20b57c] disabled:bg-slate-200 disabled:text-slate-400 text-white font-bold py-3.5 text-sm shadow-sm active:scale-[0.98] transition-all"
+          >
+            开始加练 GO!
+          </button>
+        </div>
       </div>
     </div>
   );
+
+  return typeof document !== 'undefined' ? createPortal(sheetContent, document.body) : sheetContent;
 }
