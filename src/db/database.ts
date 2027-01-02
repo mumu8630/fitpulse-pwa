@@ -8,6 +8,7 @@ import type {
   WorkoutItem,
   WorkoutLog,
   WorkoutPlan,
+  SplitPlanPreset,
 } from './types';
 
 export class FitPulseDB extends Dexie {
@@ -166,6 +167,42 @@ function normalizeSchedule(s?: WorkoutPlan['schedule']): {
   };
 }
 
+function normalizePlanPresets(plan: WorkoutPlan): WorkoutPlan {
+  const validPresets: SplitPlanPreset[] = Array.isArray(plan.presets)
+    ? plan.presets.filter(
+        (p): p is SplitPlanPreset =>
+          Boolean(p) &&
+          typeof p.id === 'string' &&
+          p.id.trim().length > 0 &&
+          Array.isArray(p.days) &&
+          p.days.length > 0,
+      )
+    : [];
+
+  if (validPresets.length === 0) {
+    const defaultPreset: SplitPlanPreset = {
+      id: 'preset_1',
+      name: '方案一',
+      days: structuredClone(plan.days),
+      updatedAt: plan.updatedAt || Date.now(),
+    };
+    return {
+      ...plan,
+      activePresetId: defaultPreset.id,
+      presets: [defaultPreset],
+    };
+  }
+
+  const active =
+    validPresets.find((p) => p.id === plan.activePresetId) ?? validPresets[0];
+  return {
+    ...plan,
+    days: active.days,
+    activePresetId: active.id,
+    presets: validPresets,
+  };
+}
+
 export async function getOrInitPlan(): Promise<WorkoutPlan> {
   const existing = await db.plans.get('default_split');
   if (
@@ -174,27 +211,34 @@ export async function getOrInitPlan(): Promise<WorkoutPlan> {
     existing.days.length > 0 &&
     existing.name !== '居家哑铃三分化示例（可随时替换导入）'
   ) {
-    const normalized = normalizeSchedule(existing.schedule);
+    const normalizedSchedule = normalizeSchedule(existing.schedule);
+    const withPresets = normalizePlanPresets({
+      ...existing,
+      schedule: normalizedSchedule,
+    });
     if (
       !existing.schedule ||
       typeof existing.schedule.trainDays !== 'number' ||
-      typeof existing.schedule.restDays !== 'number'
+      typeof existing.schedule.restDays !== 'number' ||
+      !existing.presets ||
+      existing.presets.length === 0
     ) {
-      const upgraded: WorkoutPlan = {
-        ...existing,
-        schedule: normalized,
-      };
-      await db.plans.put(upgraded);
-      return upgraded;
+      await db.plans.put(withPresets);
     }
-    return existing;
+    return withPresets;
   }
-  await db.plans.put(DEFAULT_SPLIT_PLAN);
-  return DEFAULT_SPLIT_PLAN;
+  const initPlan = normalizePlanPresets(DEFAULT_SPLIT_PLAN);
+  await db.plans.put(initPlan);
+  return initPlan;
 }
 
 export async function savePlan(plan: WorkoutPlan): Promise<void> {
-  await db.plans.put({ ...plan, id: 'default_split', updatedAt: Date.now() });
+  const normalized = normalizePlanPresets({
+    ...plan,
+    id: 'default_split',
+    updatedAt: Date.now(),
+  });
+  await db.plans.put(normalized);
 }
 
 export function todayDateStr(): string {

@@ -1,6 +1,8 @@
 import {
+  Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   Dumbbell,
   GripVertical,
   Plus,
@@ -13,10 +15,42 @@ import type {
   CustomExercise,
   MuscleGroup,
   PlanExercise,
+  SplitDayPlan,
+  SplitPlanPreset,
   UserProfile,
   WorkoutPlan,
 } from '../db/types';
 import { parseSplitPlanWithAi } from '../engine/planParser';
+
+const CN_NUMS = ['一', '二', '三', '四', '五', '六', '七', '八', '九', '十'];
+
+function bootstrapPresets(plan: WorkoutPlan): { presets: SplitPlanPreset[]; activeId: string } {
+  const list =
+    Array.isArray(plan.presets) && plan.presets.length > 0
+      ? structuredClone(plan.presets)
+      : [
+          {
+            id: 'preset_1',
+            name: '方案一',
+            days: structuredClone(plan.days),
+            updatedAt: plan.updatedAt || Date.now(),
+          },
+        ];
+  const activeId =
+    list.find((p) => p.id === plan.activePresetId)?.id ?? list[0].id;
+  return { presets: list, activeId };
+}
+
+function cloneDaysWithFreshIds(days: SplitDayPlan[]): SplitDayPlan[] {
+  return days.map((d) => ({
+    ...structuredClone(d),
+    id: createId('day'),
+    exercises: d.exercises.map((ex) => ({
+      ...structuredClone(ex),
+      id: createId('pe'),
+    })),
+  }));
+}
 
 interface SplitPlanEditorModalProps {
   open: boolean;
@@ -40,6 +74,8 @@ export function SplitPlanEditorModal({
   onSave,
 }: SplitPlanEditorModalProps) {
   const [draftPlan, setDraftPlan] = useState<WorkoutPlan>(() => structuredClone(plan));
+  const [draftPresets, setDraftPresets] = useState<SplitPlanPreset[]>(() => bootstrapPresets(plan).presets);
+  const [activePresetId, setActivePresetId] = useState<string>(() => bootstrapPresets(plan).activeId);
   const [activeDayIdx, setActiveDayIdx] = useState(0);
   const [numDrafts, setNumDrafts] = useState<Record<string, string>>({});
   const [showImport, setShowImport] = useState(false);
@@ -56,8 +92,17 @@ export function SplitPlanEditorModal({
 
   useEffect(() => {
     if (!open) return;
-    setDraftPlan(structuredClone(plan));
-    const safeDay = Math.min(Math.max(0, initialDayIndex), Math.max(0, plan.days.length - 1));
+    const { presets, activeId } = bootstrapPresets(plan);
+    const activePreset = presets.find((p) => p.id === activeId) ?? presets[0];
+    setDraftPresets(presets);
+    setActivePresetId(activeId);
+    setDraftPlan({
+      ...structuredClone(plan),
+      days: structuredClone(activePreset.days),
+      activePresetId: activeId,
+      presets,
+    });
+    const safeDay = Math.min(Math.max(0, initialDayIndex), Math.max(0, activePreset.days.length - 1));
     setActiveDayIdx(safeDay);
     setNumDrafts({});
     setShowImport(false);
@@ -207,11 +252,104 @@ export function SplitPlanEditorModal({
     setDraftPlan(next);
   };
 
+  const flushActivePreset = (
+    currentPresets: SplitPlanPreset[],
+    currentActiveId: string,
+    currentDays: SplitDayPlan[],
+  ): SplitPlanPreset[] =>
+    currentPresets.map((p) =>
+      p.id === currentActiveId
+        ? { ...p, days: structuredClone(currentDays), updatedAt: Date.now() }
+        : p,
+    );
+
+  const activePreset =
+    draftPresets.find((p) => p.id === activePresetId) ?? draftPresets[0];
+
+  const handleSwitchPreset = (nextId: string) => {
+    if (nextId === activePresetId) return;
+    const flushed = flushActivePreset(draftPresets, activePresetId, draftPlan.days);
+    const target = flushed.find((p) => p.id === nextId);
+    if (!target) return;
+    setDraftPresets(flushed);
+    setActivePresetId(nextId);
+    setDraftPlan((prev) => ({
+      ...prev,
+      days: structuredClone(target.days),
+      activePresetId: nextId,
+      presets: flushed,
+    }));
+    setActiveDayIdx(0);
+    setExpandedExId(null);
+    setNumDrafts({});
+  };
+
+  const handleCloneCurrentPreset = () => {
+    const flushed = flushActivePreset(draftPresets, activePresetId, draftPlan.days);
+    const nextIdx = flushed.length;
+    const defaultName = `方案${CN_NUMS[nextIdx] ?? String(nextIdx + 1)}`;
+    const newPreset: SplitPlanPreset = {
+      id: createId('preset'),
+      name: defaultName,
+      days: cloneDaysWithFreshIds(draftPlan.days),
+      updatedAt: Date.now(),
+    };
+    const nextPresets = [...flushed, newPreset];
+    setDraftPresets(nextPresets);
+    setActivePresetId(newPreset.id);
+    setDraftPlan((prev) => ({
+      ...prev,
+      days: structuredClone(newPreset.days),
+      activePresetId: newPreset.id,
+      presets: nextPresets,
+    }));
+    setActiveDayIdx(0);
+    setExpandedExId(null);
+    setNumDrafts({});
+  };
+
+  const handleRenameActivePreset = (nextName: string) => {
+    setDraftPresets((prev) =>
+      prev.map((p) => (p.id === activePresetId ? { ...p, name: nextName } : p)),
+    );
+  };
+
+  const handleDeleteActivePreset = () => {
+    if (draftPresets.length <= 1) return;
+    const remaining = draftPresets.filter((p) => p.id !== activePresetId);
+    const fallback = remaining[0];
+    setDraftPresets(remaining);
+    setActivePresetId(fallback.id);
+    setDraftPlan((prev) => ({
+      ...prev,
+      days: structuredClone(fallback.days),
+      activePresetId: fallback.id,
+      presets: remaining,
+    }));
+    setActiveDayIdx(0);
+    setExpandedExId(null);
+    setNumDrafts({});
+  };
+
   const handleSave = async () => {
     if (draftPlan.days.length === 0) return;
     setSaving(true);
     try {
-      await onSave(draftPlan);
+      const flushed = flushActivePreset(draftPresets, activePresetId, draftPlan.days).map(
+        (p, idx) => ({
+          ...p,
+          name: p.name.trim() || `方案${CN_NUMS[idx] ?? String(idx + 1)}`,
+        }),
+      );
+      const chosen = flushed.find((p) => p.id === activePresetId) ?? flushed[0];
+      await onSave({
+        ...draftPlan,
+        name: chosen.name,
+        days: structuredClone(chosen.days),
+        activePresetId: chosen.id,
+        presets: flushed,
+        updatedAt: Date.now(),
+      });
       onClose();
     } finally {
       setSaving(false);
@@ -242,12 +380,68 @@ export function SplitPlanEditorModal({
             onClick={() => void handleSave()}
             className="rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:bg-slate-300 text-white px-3.5 py-1.5 text-xs font-semibold shadow-xs"
           >
-            {saving ? '保存中...' : '保存计划'}
+            {saving ? '保存中...' : '保存并启用'}
           </button>
         </div>
 
         {/* Scrollable Content */}
         <div className="flex-1 overflow-y-auto px-4 py-3 space-y-3">
+          {/* Multi-Preset Switcher & Clone Bar */}
+          <div className="rounded-2xl bg-white border border-slate-200/80 p-3 space-y-2.5">
+            <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+              {draftPresets.map((preset) => {
+                const isActive = preset.id === activePresetId;
+                return (
+                  <button
+                    key={preset.id}
+                    type="button"
+                    onClick={() => handleSwitchPreset(preset.id)}
+                    className={`shrink-0 inline-flex items-center gap-1 rounded-full px-3 py-1 text-xs font-semibold transition-all ${
+                      isActive
+                        ? 'bg-emerald-600 text-white shadow-xs'
+                        : 'bg-slate-100 text-slate-600 hover:bg-slate-200/70'
+                    }`}
+                  >
+                    {isActive && <Check className="w-3 h-3" strokeWidth={3} />}
+                    <span>{preset.name || '未命名方案'}</span>
+                  </button>
+                );
+              })}
+              <button
+                type="button"
+                onClick={handleCloneCurrentPreset}
+                className="shrink-0 inline-flex items-center gap-1 rounded-full border border-dashed border-indigo-300 bg-indigo-50/70 hover:bg-indigo-100/70 px-2.5 py-1 text-xs font-semibold text-indigo-600 transition-colors"
+              >
+                <Copy className="w-3 h-3" />
+                复制当前新建
+              </button>
+            </div>
+
+            {activePreset && (
+              <div className="flex items-center gap-2 pt-0.5">
+                <span className="text-[11px] text-slate-400 shrink-0">方案名</span>
+                <input
+                  type="text"
+                  maxLength={20}
+                  value={activePreset.name}
+                  onChange={(e) => handleRenameActivePreset(e.target.value)}
+                  placeholder="如：方案一、居家哑铃版"
+                  className="flex-1 min-w-0 rounded-xl bg-slate-50 border border-slate-200 px-2.5 py-1 text-xs font-semibold text-slate-800 focus:bg-white focus:border-indigo-400 focus:outline-none"
+                />
+                {draftPresets.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={handleDeleteActivePreset}
+                    title="删除当前方案"
+                    className="shrink-0 inline-flex items-center gap-0.5 rounded-xl px-2 py-1 text-[11px] font-medium text-rose-500 hover:bg-rose-50"
+                  >
+                    <Trash2 className="w-3.5 h-3.5" />
+                    删除
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
           {/* Collapsible Text Import */}
           <div className="rounded-2xl bg-white border border-slate-200/80 overflow-hidden">
             <button

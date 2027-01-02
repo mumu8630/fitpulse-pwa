@@ -124,12 +124,21 @@ export interface SplitSchedule {
   rule?: SplitCycleRule; // legacy compat
 }
 
+export interface SplitPlanPreset {
+  id: string;
+  name: string;
+  days: SplitDayPlan[];
+  updatedAt: number;
+}
+
 export interface WorkoutPlan {
   id: 'default_split';
   name: string;
   sourceUrl?: string;
   days: SplitDayPlan[];
   schedule?: SplitSchedule;
+  activePresetId?: string;
+  presets?: SplitPlanPreset[];
   updatedAt: number;
 }
 

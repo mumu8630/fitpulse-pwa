@@ -374,7 +374,18 @@ export function SplitCheckinPanel({
             className="inline-flex items-center gap-1.5 rounded-xl bg-slate-100 hover:bg-slate-200/70 px-2.5 py-1.5 text-xs font-medium text-slate-700 tabular-nums"
           >
             <Calendar className="w-3.5 h-3.5 text-indigo-600" />
-            <span>{scheduleSummary}</span>
+            <span>
+              {scheduleSummary}
+              {plan.presets && plan.presets.length > 1 && (
+                <>
+                  {' · '}
+                  <b className="text-indigo-600">
+                    {plan.presets.find((p) => p.id === plan.activePresetId)?.name ??
+                      plan.presets[0]?.name}
+                  </b>
+                </>
+              )}
+            </span>
           </button>
 
           <div className="flex items-center gap-1.5">
